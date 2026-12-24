@@ -94,6 +94,12 @@ export function CockpitDevOverlay() {
   const isCartoonMode =
     activeAppId === 'game-hub' || activeAppId === 'decibel-zoo';
   const isZooMode = activeAppId === 'decibel-zoo';
+  const isPortraitMobile =
+    viewportWidth <= 640 && viewportWidth < viewportHeight;
+  const isCompactMobile =
+    isPortraitMobile ||
+    (viewportHeight <= 470 && viewportWidth <= 1024) ||
+    viewportWidth <= 680;
 
   const handleToggleMic = async () => {
     if (micStatus === 'active') {
@@ -185,23 +191,53 @@ export function CockpitDevOverlay() {
         </div>
       )}
 
-      {/* Toggle Button (>= 56px hit target): sleek cartoon pill in game/hub mode, full dark btn in tool mode */}
+      {/* Toggle Button: compact icon on mobile, >= 56px pill on car/desktop */}
       {isCartoonMode ? (
         <button
           type="button"
           className="toon-btn toon-sim-toggle"
+          aria-label={devPanelOpen ? '收起座舱仿真' : '打开座舱仿真'}
           onClick={toggleDevPanel}
-          style={{
-            position: 'absolute',
-            right: '16px',
-            ...(isZooMode ? { bottom: '16px' } : { top: '16px' }),
-            minHeight: '56px',
-            padding: '0 16px',
-            fontSize: '14px',
-            pointerEvents: 'auto',
-          }}
+          style={
+            isCompactMobile
+              ? {
+                  position: 'absolute',
+                  zIndex: 30,
+                  right: isZooMode
+                    ? 'max(10px, env(safe-area-inset-right))'
+                    : 'max(12px, env(safe-area-inset-right))',
+                  ...(isZooMode
+                    ? isPortraitMobile
+                      ? { bottom: 'calc(76px + env(safe-area-inset-bottom))' }
+                      : { bottom: 'max(8px, env(safe-area-inset-bottom))' }
+                    : { top: 'max(12px, env(safe-area-inset-top))' }),
+                  width: '42px',
+                  minWidth: '42px',
+                  minHeight: '42px',
+                  height: '42px',
+                  padding: 0,
+                  fontSize: '16px',
+                  pointerEvents: 'auto',
+                }
+              : {
+                  position: 'absolute',
+                  zIndex: 30,
+                  right: '16px',
+                  ...(isZooMode ? { bottom: '16px' } : { top: '16px' }),
+                  minHeight: '56px',
+                  padding: '0 16px',
+                  fontSize: '14px',
+                  pointerEvents: 'auto',
+                }
+          }
         >
-          {devPanelOpen ? '✕ 收起仿真' : '⚙️ 座舱仿真'}
+          {isCompactMobile
+            ? devPanelOpen
+              ? '✕'
+              : '⚙️'
+            : devPanelOpen
+              ? '✕ 收起仿真'
+              : '⚙️ 座舱仿真'}
         </button>
       ) : (
         <button
@@ -219,9 +255,27 @@ export function CockpitDevOverlay() {
           className="cockpit-drawer"
           style={
             isCartoonMode
-              ? isZooMode
-                ? { top: '14px', bottom: '84px' }
-                : { top: '80px', bottom: '16px' }
+              ? isCompactMobile
+                ? isZooMode
+                  ? isPortraitMobile
+                    ? {
+                        top: 'max(12px, env(safe-area-inset-top))',
+                        bottom: 'calc(124px + env(safe-area-inset-bottom))',
+                        right: 'max(10px, env(safe-area-inset-right))',
+                      }
+                    : {
+                        top: 'max(10px, env(safe-area-inset-top))',
+                        bottom: 'calc(56px + env(safe-area-inset-bottom))',
+                        right: 'max(10px, env(safe-area-inset-right))',
+                      }
+                  : {
+                      top: 'calc(62px + env(safe-area-inset-top))',
+                      bottom: 'max(12px, env(safe-area-inset-bottom))',
+                      right: 'max(10px, env(safe-area-inset-right))',
+                    }
+                : isZooMode
+                  ? { top: '14px', bottom: '84px' }
+                  : { top: '80px', bottom: '16px' }
               : undefined
           }
         >

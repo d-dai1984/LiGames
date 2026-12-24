@@ -342,7 +342,9 @@ export function GameHubApp() {
             <section className="hub-hero-card" aria-label="推荐主推游戏：分贝疯狂动物园">
               <HeroSavannaSceneSvg />
               <div className="hub-hero-content">
-                <span className="hub-hero-badge">🦫 V2重磅上新 · 手机无线喊麦 & 隐藏触控玩法</span>
+                <span className="hub-hero-badge">
+                  🦫 车机全景 & 手机横竖屏通玩 · 直接开麦 / 扫码无线麦
+                </span>
                 <h2 className="hub-hero-title">分贝疯狂动物园</h2>
                 <p className="hub-hero-subtitle">
                   新增咆哮土拨鼠 · 贴脸反差萌 · 6K三宠同台 · 隐藏触控彩蛋

@@ -15,8 +15,8 @@ import {
 } from '../systems/touch/MultiTouchManager';
 
 describe('Li Auto screen presets & layout classification', () => {
-  it('defines all 7 required presets covering 29" 6K panoramic, L-series, rear, and legacy Li ONE', () => {
-    expect(SCREEN_PRESETS).toHaveLength(7);
+  it('defines all 9 required presets covering car screens plus mobile portrait and landscape', () => {
+    expect(SCREEN_PRESETS).toHaveLength(9);
 
     const panoFull = getScreenPreset('li-2026-panoramic-full');
     expect(panoFull.refreshRateHz).toBe(90);
@@ -39,6 +39,26 @@ describe('Li Auto screen presets & layout classification', () => {
     expect(liOnePass.physicalWidth).toBe(1920);
     expect(liOnePass.physicalHeight).toBe(720);
     expect(liOnePass.aspectRatio).toBeCloseTo(8 / 3, 2);
+
+    const mobilePortrait = getScreenPreset('mobile-portrait');
+    expect(mobilePortrait.shortLabel).toBe('📱 手机竖屏');
+    expect(mobilePortrait.logicalWidth).toBe(390);
+    expect(mobilePortrait.logicalHeight).toBe(844);
+    expect(mobilePortrait.physicalWidth).toBe(1170);
+    expect(mobilePortrait.physicalHeight).toBe(2532);
+    expect(mobilePortrait.aspectRatio).toBeCloseTo(390 / 844, 4);
+    expect(mobilePortrait.defaultTier).toBe('medium');
+    expect(mobilePortrait.isPanoramic).toBe(false);
+
+    const mobileLandscape = getScreenPreset('mobile-landscape');
+    expect(mobileLandscape.shortLabel).toBe('📱 手机横屏');
+    expect(mobileLandscape.logicalWidth).toBe(844);
+    expect(mobileLandscape.logicalHeight).toBe(390);
+    expect(mobileLandscape.physicalWidth).toBe(2532);
+    expect(mobileLandscape.physicalHeight).toBe(1170);
+    expect(mobileLandscape.aspectRatio).toBeCloseTo(844 / 390, 4);
+    expect(mobileLandscape.defaultTier).toBe('medium');
+    expect(mobileLandscape.isPanoramic).toBe(false);
   });
 
   it('classifies panoramic, standard 16:9, and narrow split viewports accurately', () => {

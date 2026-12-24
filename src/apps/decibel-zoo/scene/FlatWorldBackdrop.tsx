@@ -104,7 +104,7 @@ function createHillGeometry(
 ): THREE.ShapeGeometry {
   const shape = new THREE.Shape();
   const segments = 160;
-  const bottomY = -20;
+  const bottomY = -38;
 
   shape.moveTo(-HILL_HALF_SPAN, bottomY);
   for (let i = 0; i <= segments; i += 1) {
@@ -267,7 +267,7 @@ export function FlatWorldBackdrop({
   });
 
   const geometries = useMemo(() => {
-    const skyPlane = new THREE.PlaneGeometry(280, 140);
+    const skyPlane = new THREE.PlaneGeometry(320, 220);
     const farHill = createHillGeometry(0.95, 0.68, 0.11, 0.5, 0.32, 0.22, 1.2);
     const midHill = createHillGeometry(-0.22, 0.52, 0.14, 2.1, 0.26, 0.27, 0.4);
     const frontHill = createHillGeometry(-1.12, 0.34, 0.16, 0.2, 0.18, 0.31, 2.7);
@@ -411,8 +411,9 @@ export function FlatWorldBackdrop({
       const distToLeaves = Math.max(0.8, camera.position.z - 2.25);
       const halfH = distToLeaves * Math.tan((camera.fov * Math.PI) / 360);
       edgeHalfW = Math.min(58, halfH * camera.aspect);
-      // Keep leaves compact in close-up big-face mode so they frame corners without blocking the face
-      leafScale = Math.max(0.42, Math.min(1.9, halfH / 4.8));
+      // Keep leaves compact in both close-up big-face and narrow portrait viewports
+      const refSpan = Math.min(halfH, halfH * camera.aspect * 1.15);
+      leafScale = Math.max(0.38, Math.min(1.85, refSpan / 4.8));
       bottomY = camera.position.y - halfH - 0.18 * leafScale;
     }
 

@@ -37,13 +37,12 @@ body,
   align-items: center;
   justify-content: center;
   background: radial-gradient(circle at 50% 40%, #0d1626 0%, #030508 80%);
-  padding: env(safe-area-inset-top) env(safe-area-inset-right)
-    env(safe-area-inset-bottom) env(safe-area-inset-left);
 }
 
 .cockpit-screen-frame {
   position: relative;
   overflow: hidden;
+  container-type: size;
   background: #070b12;
   transition:
     width 180ms ease,
@@ -227,7 +226,8 @@ body,
   top: 78px;
   right: 14px;
   bottom: 62px;
-  width: min(390px, calc(100% - 28px));
+  width: min(390px, calc(100% - 20px));
+  max-height: calc(100% - 88px);
   padding: 16px;
   border-radius: 20px;
   background: rgba(8, 14, 26, 0.9);
@@ -239,6 +239,28 @@ body,
   display: flex;
   flex-direction: column;
   gap: 16px;
+}
+
+@container (max-width: 640px) {
+  .cockpit-drawer {
+    right: 10px;
+    width: min(390px, calc(100% - 20px));
+    max-height: calc(100% - 86px);
+    padding: 13px;
+    gap: 12px;
+  }
+}
+
+@container (max-height: 480px) {
+  .cockpit-drawer {
+    top: 10px;
+    right: 10px;
+    bottom: 58px;
+    width: min(380px, calc(100% - 20px));
+    max-height: calc(100% - 68px);
+    padding: 12px;
+    gap: 10px;
+  }
 }
 
 .drawer-section {

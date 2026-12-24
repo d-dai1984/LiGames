@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import QRCode from 'qrcode';
 import {
   buildPhoneJoinUrl,
   CarMicReceiver,
+  detectRuntimePlatform,
   getOrCreateRoomId,
   microphoneEngine,
   onRemoteAnimalCommand,
@@ -51,6 +52,12 @@ const CHORUS_LABELS: Record<ChorusMode, string> = {
   auto: '👯 自动三宠',
   trio: '👯 三宠同台',
   solo: '🐾 单宠贴脸',
+};
+
+const CHORUS_COMPACT_LABELS: Record<ChorusMode, string> = {
+  auto: '👯 自动',
+  trio: '👯 三宠',
+  solo: '🐾 单宠',
 };
 
 const NEXT_CHORUS_MODE: Record<ChorusMode, ChorusMode> = {
@@ -110,6 +117,8 @@ export function DecibelZooApp() {
   const micError = useCockpitStore((s) => s.micError);
   const setMicStatus = useCockpitStore((s) => s.setMicStatus);
 
+  const platform = useMemo(() => detectRuntimePlatform(), []);
+
   const [animalId, setAnimalId] = useState<AnimalId>('marmot');
   const [chorusMode, setChorusMode] = useState<ChorusMode>('auto');
   const [roomId, setRoomId] = useState<string>(() => getOrCreateRoomId());
@@ -163,6 +172,43 @@ export function DecibelZooApp() {
   useEffect(() => {
     springEngineRef.current.setAnimal(animalId);
   }, [animalId]);
+
+  // Keep phone/tablet screen awake while actively shouting into local microphone
+  useEffect(() => {
+    if (micStatus !== 'active' || typeof navigator === 'undefined') {
+      return;
+    }
+    let cancelled = false;
+    let sentinel: { release: () => Promise<void> } | null = null;
+    const nav = navigator as Navigator & {
+      wakeLock?: {
+        request: (
+          type: 'screen',
+        ) => Promise<{ release: () => Promise<void> }>;
+      };
+    };
+
+    if (nav.wakeLock?.request) {
+      nav.wakeLock
+        .request('screen')
+        .then((lock) => {
+          if (cancelled) {
+            void lock.release().catch(() => undefined);
+          } else {
+            sentinel = lock;
+          }
+        })
+        .catch(() => undefined);
+    }
+
+    return () => {
+      cancelled = true;
+      if (sentinel) {
+        void sentinel.release().catch(() => undefined);
+        sentinel = null;
+      }
+    };
+  }, [micStatus]);
 
   // Offline QR code data URL for the wireless phone mic modal
   useEffect(() => {
@@ -367,6 +413,7 @@ export function DecibelZooApp() {
   };
 
   const handleToggleLocalMic = async () => {
+    if (micStatus === 'starting') return;
     if (micStatus === 'active') {
       microphoneEngine.stop();
       setMicStatus('idle', null);
@@ -375,6 +422,10 @@ export function DecibelZooApp() {
     setMicStatus('starting', null);
     const nextStatus = await microphoneEngine.start(micMode);
     setMicStatus(nextStatus, microphoneEngine.getErrorMessage());
+  };
+
+  const handleDismissMicError = () => {
+    setMicStatus(micStatus === 'active' ? 'active' : 'idle', null);
   };
 
   const handleRotateRoom = () => {
@@ -417,8 +468,37 @@ export function DecibelZooApp() {
           displayedBubbleText === hud.tauntBubbleText)),
   );
 
+  const directMicClass =
+    micStatus === 'active'
+      ? 'zoo-pill-green'
+      : micStatus === 'starting'
+        ? 'zoo-pill-cream'
+        : 'zoo-pill-blue';
+
+  const directMicFullLabel =
+    micStatus === 'active'
+      ? '🟢 喊麦中'
+      : micStatus === 'starting'
+        ? '⏳ 授权中'
+        : '🎙️ 本机开麦';
+
+  const directMicCompactLabel =
+    micStatus === 'active'
+      ? '🟢 喊麦中'
+      : micStatus === 'starting'
+        ? '⏳ 授权中'
+        : '🎙️ 开麦';
+
+  const portraitMicLabel =
+    micStatus === 'active'
+      ? '🟢 喊麦收音中'
+      : micStatus === 'starting'
+        ? '⏳ 授权中'
+        : '🎙️ 点我开麦';
+
   return (
     <div
+      onPointerDown={() => microphoneEngine.resumeIfNeeded()}
       style={{
         position: 'relative',
         width: '100%',
@@ -454,18 +534,55 @@ export function DecibelZooApp() {
         </div>
       )}
 
+      {/* Main-Screen Dismissible Microphone Guidance Alert (iPhone Safari / WeChat / HTTPS) */}
+      {micError && !qrModalOpen && (
+        <div className="zoo-mic-alert" role="alert">
+          <p className="zoo-mic-alert-text">⚠️ {micError}</p>
+          <div className="zoo-mic-alert-actions">
+            <button
+              type="button"
+              className="toon-btn toon-btn-green"
+              onClick={() => void handleToggleLocalMic()}
+            >
+              🎙️ 重试开麦
+            </button>
+            {!platform.isMobilePhone && (
+              <button
+                type="button"
+                className="toon-btn toon-btn-blue"
+                onClick={() => {
+                  handleDismissMicError();
+                  setQrModalOpen(true);
+                }}
+              >
+                📱 改用扫码
+              </button>
+            )}
+            <button
+              type="button"
+              className="toon-btn toon-btn-white"
+              onClick={handleDismissMicError}
+            >
+              知道了
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Flat Bright Cartoon HUD Overlay */}
       <div className="zoo-hud-layer" aria-label="分贝疯狂动物园界面">
-        {/* Top Row: Back+Decibel+Eggs | Burst Gauge | Phone Mic + Progressive Test Button */}
+        {/* Top Row: Back+Decibel+Eggs(+Portrait QR) | Burst Gauge | Direct Mic + QR + Progressive Test */}
         <div className="zoo-hud-top">
           {/* Top-Left: Chunky White Back Pill + Jelly Decibel Meter + Easter Egg Badge */}
           <div className="zoo-hud-top-left">
             <button
               type="button"
-              className="zoo-pill"
+              className="zoo-pill zoo-back-btn"
               onClick={() => setActiveAppId('game-hub')}
+              aria-label="返回大厅"
             >
-              ← 大厅
+              <span className="zoo-label-full">← 大厅</span>
+              <span className="zoo-label-compact">←</span>
             </button>
 
             <button
@@ -507,7 +624,23 @@ export function DecibelZooApp() {
               className={`zoo-egg-badge ${allEggsFound ? 'is-complete' : ''}`}
               onClick={() => setEggModalOpen(true)}
             >
-              🎁 彩蛋 {discoveredEggs.length}/{EASTER_EGG_CATALOG.length}
+              <span className="zoo-label-full">
+                🎁 彩蛋 {discoveredEggs.length}/{EASTER_EGG_CATALOG.length}
+              </span>
+              <span className="zoo-label-compact">
+                🎁 {discoveredEggs.length}/{EASTER_EGG_CATALOG.length}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              className={`zoo-pill zoo-qr-portrait-btn ${
+                phoneConnected ? 'zoo-pill-green' : 'zoo-pill-blue'
+              }`}
+              onClick={() => setQrModalOpen(true)}
+              aria-label="手机扫码无线喊麦"
+            >
+              {phoneConnected ? '📱✓' : '📱'}
             </button>
           </div>
 
@@ -540,8 +673,17 @@ export function DecibelZooApp() {
             )}
           </div>
 
-          {/* Top-Right: Phone Wireless Mic Capsule + Progressive Taunt/Shout Test Button */}
+          {/* Top-Right: 1-Tap Direct Local/iPhone Mic + Wireless QR + Progressive Test Button */}
           <div className="zoo-hud-top-right">
+            <button
+              type="button"
+              className={`zoo-pill ${directMicClass}`}
+              onClick={() => void handleToggleLocalMic()}
+            >
+              <span className="zoo-label-full">{directMicFullLabel}</span>
+              <span className="zoo-label-compact">{directMicCompactLabel}</span>
+            </button>
+
             <button
               type="button"
               className={`zoo-pill ${
@@ -549,7 +691,12 @@ export function DecibelZooApp() {
               }`}
               onClick={() => setQrModalOpen(true)}
             >
-              📱 手机喊麦（{phoneConnected ? '已连' : '扫码'}）
+              <span className="zoo-label-full">
+                📱 手机喊麦（{phoneConnected ? '已连' : '扫码'}）
+              </span>
+              <span className="zoo-label-compact">
+                📱 {phoneConnected ? '已连' : '扫码'}
+              </span>
             </button>
 
             <button
@@ -560,28 +707,58 @@ export function DecibelZooApp() {
               onPointerLeave={handleTestVocalCancel}
               onPointerCancel={handleTestVocalCancel}
             >
-              🔥 轻点挑衅 / 按住逐级吼
+              <span className="zoo-label-full">🔥 轻点挑衅 / 按住逐级吼</span>
+              <span className="zoo-label-compact">🔥 试吼</span>
             </button>
           </div>
         </div>
 
-        {/* Bottom-Left: Trio Chorus Mode Toggle (mirrors bottom-right Cockpit Sim button) */}
+        {/* Bottom-Left: Trio Chorus Mode Toggle (CSS-positioned for desktop/car & phone landscape) */}
         <button
           type="button"
           className={`zoo-chorus-btn ${chorusMode === 'trio' ? 'active' : ''}`}
           onClick={handleCycleChorusMode}
-          style={{
-            position: 'absolute',
-            left: '16px',
-            bottom: '16px',
-            zIndex: 14,
-          }}
         >
-          {CHORUS_LABELS[chorusMode]}
+          <span className="zoo-label-full">{CHORUS_LABELS[chorusMode]}</span>
+          <span className="zoo-label-compact">
+            {CHORUS_COMPACT_LABELS[chorusMode]}
+          </span>
         </button>
 
-        {/* Bottom-Center: Reference-Inspired Chunky Grass-Green 5-Animal Pill Dock */}
+        {/* Bottom-Center: Portrait Thumb Actions + Chunky Grass-Green 5-Animal Pill Dock */}
         <div className="zoo-dock-wrap">
+          {/* Portrait-only thumb-zone action row right above the 5-animal dock */}
+          <div className="zoo-portrait-actions">
+            <button
+              type="button"
+              className={`zoo-pill ${directMicClass}`}
+              style={{ flex: 1.2 }}
+              onClick={() => void handleToggleLocalMic()}
+            >
+              {portraitMicLabel}
+            </button>
+
+            <button
+              type="button"
+              className="zoo-pill zoo-pill-orange"
+              style={{ flex: 1 }}
+              onPointerDown={handleTestVocalDown}
+              onPointerUp={handleTestVocalUp}
+              onPointerLeave={handleTestVocalCancel}
+              onPointerCancel={handleTestVocalCancel}
+            >
+              🔥 按住试吼
+            </button>
+
+            <button
+              type="button"
+              className={`zoo-chorus-btn ${chorusMode === 'trio' ? 'active' : ''}`}
+              onClick={handleCycleChorusMode}
+            >
+              {CHORUS_COMPACT_LABELS[chorusMode]}
+            </button>
+          </div>
+
           <div className="zoo-animal-dock" role="tablist" aria-label="切换动物">
             {ANIMAL_LIST.map((animal) => {
               const selected = animal.id === animalId;
@@ -765,7 +942,7 @@ export function DecibelZooApp() {
                 >
                   {micStatus === 'active'
                     ? '⏹ 停止本机麦'
-                    : '🎙️ 本机/电脑直接开麦'}
+                    : '🎙️ 本机/手机直接开麦'}
                 </button>
 
                 <button

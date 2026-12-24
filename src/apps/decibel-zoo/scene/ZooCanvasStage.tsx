@@ -219,6 +219,8 @@ function StageDirector({
     shakePower: 0,
     prevLeadBursting: false,
     prevLeadManualTaunt: false,
+    initialized: false,
+    lastIsPortrait: false,
   });
 
   useFrame((_, rawDelta) => {
@@ -321,9 +323,15 @@ function StageDirector({
       onComicBubbleChangeRef.current?.(activeBubble);
     }
 
-    // 4. Wave 3 Progressive Close-Up <-> Taunt Lean-In <-> Lv.1..Lv.4 Camera Rig
+    // 4. Wave 4 Portrait-Aware & Wave 3 Progressive Close-Up <-> Taunt <-> Lv.1..Lv.4 Camera Rig
     const aspect = size.width / Math.max(1, size.height);
+    const isPortrait = aspect < 0.95;
     const isUltrawide = aspect >= TRIO_ASPECT_THRESHOLD;
+    const tanHalfVFov =
+      camera instanceof THREE.PerspectiveCamera
+        ? Math.tan((camera.fov * Math.PI) / 360)
+        : Math.tan((45 * Math.PI) / 360);
+    const tanHalfHFov = Math.max(0.18, tanHalfVFov * aspect);
 
     const leadLevel = leadFrame.escalationLevel ?? 0;
     const leftLevel = isTrio ? (slotFrames[0].current.escalationLevel ?? 0) : 0;
@@ -354,48 +362,84 @@ function StageDirector({
 
     const jitter = Math.max(0, Math.min(2, baseSnap.jitter));
 
-    // Base close-up distance: ~4.65 on 16:9, ~5.45 on 32:9 ultrawide (clean sky clearance under top HUD)
-    const baseCloseZ = isUltrawide
-      ? 5.45
-      : isTrio
-        ? 7.35
-        : CLOSEUP_CAM_Z;
-    const baseCloseY = isUltrawide ? 2.16 : CLOSEUP_CAM_Y;
+    let targetZ: number;
+    let targetY: number;
 
-    let targetZ = baseCloseZ;
-    let targetY = baseCloseY;
+    if (isPortrait) {
+      // Portrait phone framing: solve Z from horizontal FOV so big chibi face fills ~81% width unclipped
+      const baseCloseZ = isTrio
+        ? Math.max(10.5, 5.35 / tanHalfHFov)
+        : Math.max(CLOSEUP_CAM_Z, 1.72 / tanHalfHFov);
+      const baseCloseY = 1.98;
 
-    if (anyBursting || maxLevel === 4 || anyFullBodyEgg) {
-      // Lv.4 / Full-body egg: zoom all the way out to full-body stage center!
-      const burstExtraZ = hasTallGiraffe && anyBursting ? 3.2 : 0;
-      const ultrawideExtraZ = isUltrawide ? 1.4 : 0;
-      targetZ = 13.4 + burstExtraZ + ultrawideExtraZ;
-      targetY = hasTallGiraffe && anyBursting ? 2.45 : isUltrawide ? 1.55 : 1.75;
-    } else if (maxLevel === 3) {
-      // Lv.3: heavy roar pushes further back (~7.6..8.6) with giraffe allowance
-      const giraffeExtra = hasTallGiraffe ? 2.2 : 0;
-      targetZ = baseCloseZ + 3.0 + giraffeExtra;
-      targetY = baseCloseY + (hasTallGiraffe ? 0.45 : -0.1);
-    } else if (maxLevel === 2) {
-      // Lv.2: medium deformation pushes gently back (~6.0..6.8)
-      const giraffeExtra = hasTallGiraffe ? 0.7 : 0;
-      targetZ = baseCloseZ + 1.35 + giraffeExtra;
-      targetY = baseCloseY + (hasTallGiraffe ? 0.15 : -0.04);
-    } else if (maxLevel === 1) {
-      // Lv.1: stays close-up so subtle twitches are super cute and clear!
       targetZ = baseCloseZ;
       targetY = baseCloseY;
-    } else if (anyTaunting) {
-      // Smug Taunt: leans slightly CLOSER right into the glass mocking you!
-      targetZ = Math.max(4.15, baseCloseZ - 0.22);
-      targetY = baseCloseY + 0.02;
+
+      if (anyBursting || maxLevel === 4 || anyFullBodyEgg) {
+        const desiredHalfW = isTrio ? 6.4 : 3.95;
+        targetZ =
+          Math.max(14.8, desiredHalfW / tanHalfHFov) +
+          (hasTallGiraffe && anyBursting ? 3.2 : 0);
+        targetY = hasTallGiraffe && anyBursting ? 2.55 : 1.75;
+      } else if (maxLevel === 3) {
+        targetZ = baseCloseZ * 1.56 + (hasTallGiraffe ? 2.2 : 0);
+        targetY = baseCloseY + (hasTallGiraffe ? 0.45 : -0.1);
+      } else if (maxLevel === 2) {
+        targetZ = baseCloseZ * 1.24 + (hasTallGiraffe ? 0.8 : 0);
+        targetY = baseCloseY + (hasTallGiraffe ? 0.15 : -0.04);
+      } else if (maxLevel === 1) {
+        targetZ = baseCloseZ;
+        targetY = baseCloseY;
+      } else if (anyTaunting) {
+        targetZ = Math.max(CLOSEUP_CAM_Z, baseCloseZ * 0.94);
+        targetY = baseCloseY + 0.02;
+      }
+    } else {
+      // Car 16:9, 32:9 panoramic, and phone landscape framing (preserved exactly)
+      const baseCloseZ = isUltrawide
+        ? 5.45
+        : isTrio
+          ? 7.35
+          : CLOSEUP_CAM_Z;
+      const baseCloseY = isUltrawide ? 2.16 : CLOSEUP_CAM_Y;
+
+      targetZ = baseCloseZ;
+      targetY = baseCloseY;
+
+      if (anyBursting || maxLevel === 4 || anyFullBodyEgg) {
+        const burstExtraZ = hasTallGiraffe && anyBursting ? 3.2 : 0;
+        const ultrawideExtraZ = isUltrawide ? 1.4 : 0;
+        targetZ = 13.4 + burstExtraZ + ultrawideExtraZ;
+        targetY = hasTallGiraffe && anyBursting ? 2.45 : isUltrawide ? 1.55 : 1.75;
+      } else if (maxLevel === 3) {
+        const giraffeExtra = hasTallGiraffe ? 2.2 : 0;
+        targetZ = baseCloseZ + 3.0 + giraffeExtra;
+        targetY = baseCloseY + (hasTallGiraffe ? 0.45 : -0.1);
+      } else if (maxLevel === 2) {
+        const giraffeExtra = hasTallGiraffe ? 0.7 : 0;
+        targetZ = baseCloseZ + 1.35 + giraffeExtra;
+        targetY = baseCloseY + (hasTallGiraffe ? 0.15 : -0.04);
+      } else if (maxLevel === 1) {
+        targetZ = baseCloseZ;
+        targetY = baseCloseY;
+      } else if (anyTaunting) {
+        targetZ = Math.max(4.15, baseCloseZ - 0.22);
+        targetY = baseCloseY + 0.02;
+      }
     }
 
-    const isZoomingOut = targetZ > state.camZ;
-    const zoomRate = isZoomingOut ? 8.6 : 4.8;
-    const trackLerp = Math.min(1, dt * zoomRate);
-    state.camY += (targetY - state.camY) * trackLerp;
-    state.camZ += (targetZ - state.camZ) * trackLerp;
+    if (!state.initialized || state.lastIsPortrait !== isPortrait) {
+      state.initialized = true;
+      state.lastIsPortrait = isPortrait;
+      state.camY = targetY;
+      state.camZ = targetZ;
+    } else {
+      const isZoomingOut = targetZ > state.camZ;
+      const zoomRate = isZoomingOut ? 8.6 : 4.8;
+      const trackLerp = Math.min(1, dt * zoomRate);
+      state.camY += (targetY - state.camY) * trackLerp;
+      state.camZ += (targetZ - state.camZ) * trackLerp;
+    }
 
     // 5. Dynamically space left & right companions in Trio Chorus so they never collide
     if (isTrio && leftSlotGroupRef.current && rightSlotGroupRef.current) {

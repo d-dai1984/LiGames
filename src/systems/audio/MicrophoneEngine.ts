@@ -105,6 +105,40 @@ function formatNowTime(): string {
   return `${hh}:${mm}:${ss}`;
 }
 
+export interface RuntimePlatformInfo {
+  isIPhone: boolean;
+  isIOS: boolean;
+  isWeChat: boolean;
+  isAndroid: boolean;
+  isMobilePhone: boolean;
+}
+
+export function detectRuntimePlatform(
+  ua: string = typeof navigator !== 'undefined' ? navigator.userAgent : '',
+  maxTouchPoints: number = typeof navigator !== 'undefined'
+    ? (navigator.maxTouchPoints ?? 0)
+    : 0,
+): RuntimePlatformInfo {
+  const isIPhone = /iPhone/i.test(ua);
+  const isIOS =
+    /iPhone|iPad|iPod/i.test(ua) ||
+    (/Macintosh|MacIntel/i.test(ua) && maxTouchPoints > 1);
+  const isWeChat = /MicroMessenger/i.test(ua);
+  const isAndroid = /Android/i.test(ua);
+  const isMobilePhone = isIOS || isAndroid || /Mobile/i.test(ua);
+  return {
+    isIPhone,
+    isIOS,
+    isWeChat,
+    isAndroid,
+    isMobilePhone,
+  };
+}
+
+export function isContextResumable(state: string): boolean {
+  return state === 'suspended' || state === 'interrupted';
+}
+
 export function createEmptyAudioTelemetry(): AudioTelemetryFrame {
   return {
     volume: 0,
@@ -314,10 +348,10 @@ export class MicrophoneEngine {
   }
 
   /**
-   * Safe helper called from any mobile pointer/touch gesture to wake up a suspended AudioContext.
+   * Safe helper called from any mobile pointer/touch gesture to wake up a suspended or iOS-interrupted AudioContext.
    */
   resumeIfNeeded(): void {
-    if (this.audioContext && this.audioContext.state === 'suspended') {
+    if (this.audioContext && isContextResumable(this.audioContext.state)) {
       void this.audioContext.resume().catch(() => undefined);
     }
   }
@@ -337,11 +371,15 @@ export class MicrophoneEngine {
       return this.status;
     }
 
+    const platform = detectRuntimePlatform();
+
     if (!window.isSecureContext) {
       this.status = 'insecure-context';
       this.errorName = 'SecurityError';
       this.errorMessage =
-        '当前非 HTTPS 安全上下文（例如局域网 HTTP 调试），浏览器禁止访问麦克风，请使用 HTTPS 或模拟麦克风。';
+        platform.isIOS || platform.isMobilePhone
+          ? 'iPhone / 手机浏览器要求 HTTPS 安全链接才能启用麦克风（局域网 HTTP 会被系统拦截），请访问线上 HTTPS 页面或使用「按住试吼」体验。'
+          : '当前非 HTTPS 安全上下文（例如局域网 HTTP 调试），浏览器禁止访问麦克风，请使用 HTTPS 或模拟麦克风。';
       this.pushEvent('拦截：非 HTTPS 安全上下文');
       return this.status;
     }
@@ -349,8 +387,9 @@ export class MicrophoneEngine {
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       this.status = 'unsupported';
       this.errorName = 'NotSupportedError';
-      this.errorMessage =
-        '当前浏览器缺少 navigator.mediaDevices.getUserMedia 接口。';
+      this.errorMessage = platform.isWeChat
+        ? '当前微信内置浏览器限制了网页麦克风接口，请点右上角「···」选择「在默认浏览器 / Safari 中打开」即可直接喊麦！'
+        : '当前浏览器缺少 navigator.mediaDevices.getUserMedia 接口。';
       this.pushEvent('拦截：浏览器未暴露 getUserMedia 接口');
       return this.status;
     }
@@ -422,7 +461,7 @@ export class MicrophoneEngine {
       if (!ctx || ctx.state === 'closed') {
         ctx = new AudioCtx();
       }
-      if (ctx.state === 'suspended') {
+      if (isContextResumable(ctx.state)) {
         // Guard against iOS resume() hanging forever after permission sheet
         await Promise.race([
           ctx.resume().catch(() => undefined),
@@ -523,10 +562,23 @@ export class MicrophoneEngine {
       if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
         this.status = 'denied';
         this.likelySilentWebViewBlock =
-          this.requestLatencyMs < 80 && priorPermState !== 'denied';
-        this.errorMessage = this.likelySilentWebViewBlock
-          ? `麦克风在 ${this.requestLatencyMs}ms 内被瞬时拒绝（未弹授权框），高度疑似车机自带浏览器 WebView 原生层静默拦截了录音权限。`
-          : '麦克风权限被拒绝，请在车机浏览器网站设置或系统隐私中允许麦克风。';
+          !platform.isMobilePhone &&
+          this.requestLatencyMs < 80 &&
+          priorPermState !== 'denied';
+        if (platform.isWeChat) {
+          this.errorMessage =
+            '微信内置浏览器拦截了麦克风权限，请点右上角「···」→「在 Safari / 默认浏览器中打开」后再点开麦！';
+        } else if (platform.isIOS) {
+          this.errorMessage =
+            'iPhone 麦克风权限未开启：请点 Safari 地址栏左侧「大小 / 网站设置」→「麦克风」设为允许，或在系统「设置 → Safari浏览器 → 麦克风」中开启。';
+        } else if (platform.isMobilePhone) {
+          this.errorMessage =
+            '手机浏览器麦克风权限被拒绝，请在浏览器地址栏网站权限或系统设置中允许访问麦克风。';
+        } else {
+          this.errorMessage = this.likelySilentWebViewBlock
+            ? `麦克风在 ${this.requestLatencyMs}ms 内被瞬时拒绝（未弹授权框），高度疑似车机自带浏览器 WebView 原生层静默拦截了录音权限。`
+            : '麦克风权限被拒绝，请在车机浏览器网站设置或系统隐私中允许麦克风。';
+        }
       } else if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
         this.status = 'error';
         this.errorMessage = '未检测到可用麦克风硬件（NotFoundError）。';
@@ -719,7 +771,7 @@ export class MicrophoneEngine {
     }
 
     if (this.status === 'active' && this.analyser && this.audioContext) {
-      if (this.audioContext.state === 'suspended') {
+      if (isContextResumable(this.audioContext.state)) {
         void this.audioContext.resume().catch(() => undefined);
       }
 

@@ -12,7 +12,9 @@ export type ScreenPresetId =
   | 'li-l-series-157'
   | 'li-rear-214'
   | 'li-one-center-162'
-  | 'li-one-passenger-123';
+  | 'li-one-passenger-123'
+  | 'mobile-portrait'
+  | 'mobile-landscape';
 
 export interface ScreenPreset {
   id: ScreenPresetId;
@@ -151,6 +153,40 @@ export const SCREEN_PRESETS: readonly ScreenPreset[] = [
     isPanoramic: true,
     chipset: '骁龙 820A',
     notes: '8:3 (2.67:1) 宽屏，建议与老款低画质档位联动',
+  },
+  {
+    id: 'mobile-portrait',
+    label: '手机竖屏 · iPhone 全面屏 (390×844 · 9:19.5 · 60Hz)',
+    shortLabel: '📱 手机竖屏',
+    models: 'iPhone 14/15/16 及主流全面屏手机竖屏',
+    physicalWidth: 1170,
+    physicalHeight: 2532,
+    logicalWidth: 390,
+    logicalHeight: 844,
+    aspectRatio: 390 / 844,
+    refreshRateHz: 60,
+    touchSampleRateHz: 120,
+    defaultTier: 'medium',
+    isPanoramic: false,
+    chipset: 'Apple A-Series / 移动芯片',
+    notes: '手机竖屏单手拇指操作布局 + 贴脸竖屏 3D 视野',
+  },
+  {
+    id: 'mobile-landscape',
+    label: '手机横屏 · iPhone 全屏 (844×390 · 19.5:9 · 60Hz)',
+    shortLabel: '📱 手机横屏',
+    models: 'iPhone 及主流手机横屏全屏模式',
+    physicalWidth: 2532,
+    physicalHeight: 1170,
+    logicalWidth: 844,
+    logicalHeight: 390,
+    aspectRatio: 844 / 390,
+    refreshRateHz: 60,
+    touchSampleRateHz: 120,
+    defaultTier: 'medium',
+    isPanoramic: false,
+    chipset: 'Apple A-Series / 移动芯片',
+    notes: '手机横屏超薄单行 HUD + 完整大脸视野',
   },
 ] as const;
 

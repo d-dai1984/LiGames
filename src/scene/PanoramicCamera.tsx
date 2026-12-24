@@ -22,7 +22,13 @@ export function PanoramicCamera({
     }
     const aspect = size.width / Math.max(1, size.height);
     const metrics = computeAdaptiveCameraFov(aspect, baseVerticalFovDeg);
-    camera.fov = metrics.verticalFovDeg;
+    let verticalFovDeg = metrics.verticalFovDeg;
+    if (aspect < 1.0) {
+      const t = Math.max(0, Math.min(1, (aspect - 0.75) / 0.25));
+      const portraitCap = 58 + t * (metrics.verticalFovDeg - 58);
+      verticalFovDeg = Math.min(metrics.verticalFovDeg, portraitCap);
+    }
+    camera.fov = verticalFovDeg;
     camera.aspect = metrics.aspect;
     camera.updateProjectionMatrix();
   }, [camera, size.width, size.height, baseVerticalFovDeg]);
