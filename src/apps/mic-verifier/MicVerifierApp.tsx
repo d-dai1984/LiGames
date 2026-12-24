@@ -1,10 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
+import QRCode from 'qrcode';
 import {
+  buildPhoneJoinUrl,
+  CarMicReceiver,
   classifyDecibelTier,
   DECIBEL_TIERS,
+  formatBrokerShortName,
+  getOrCreateRoomId,
   microphoneEngine,
+  rotateRoomId,
   transientAudio,
   useCockpitStore,
+  type CarReceiverSnapshot,
   type MicCaptureMode,
   type MicDiagnosticsSnapshot,
 } from '../../foundation';
@@ -14,9 +21,6 @@ interface LiveMeterUi {
   dbfs: number;
   rms: number;
   pitchHz: number | null;
-  lowBand: number;
-  midBand: number;
-  highBand: number;
   source: string;
 }
 
@@ -24,7 +28,7 @@ const WAVEFORM_POINTS = 256;
 
 function formatBoolFlag(val: boolean | undefined): string {
   if (val === undefined) return '未返回';
-  return val ? '开启 (true)' : '关闭 (false)';
+  return val ? '开启' : '关闭';
 }
 
 export function MicVerifierApp() {
@@ -33,8 +37,6 @@ export function MicVerifierApp() {
 
   const micMode = useCockpitStore((s) => s.micMode);
   const micStatus = useCockpitStore((s) => s.micStatus);
-  const noiseFloor = useCockpitStore((s) => s.noiseFloor);
-  const calibratingNoise = useCockpitStore((s) => s.calibratingNoise);
   const viewportWidth = useCockpitStore((s) => s.viewportWidth);
   const viewportHeight = useCockpitStore((s) => s.viewportHeight);
   const fps = useCockpitStore((s) => s.fps);
@@ -42,8 +44,19 @@ export function MicVerifierApp() {
 
   const setMicMode = useCockpitStore((s) => s.setMicMode);
   const setMicStatus = useCockpitStore((s) => s.setMicStatus);
-  const setNoiseFloor = useCockpitStore((s) => s.setNoiseFloor);
-  const setCalibratingNoise = useCockpitStore((s) => s.setCalibratingNoise);
+
+  const [roomId, setRoomId] = useState<string>(() => getOrCreateRoomId());
+  const [qrDataUrl, setQrDataUrl] = useState<string>('');
+  const [receiverSnap, setReceiverSnap] = useState<CarReceiverSnapshot>({
+    roomId,
+    brokerStatus: 'connecting',
+    activeBroker: null,
+    connectedPhones: 0,
+    packetCount: 0,
+    lastPhoneId: null,
+    lastPacketAtMs: null,
+    isReceivingLive: false,
+  });
 
   const [diag, setDiag] = useState<MicDiagnosticsSnapshot>(() =>
     microphoneEngine.getDiagnostics(),
@@ -53,21 +66,62 @@ export function MicVerifierApp() {
     dbfs: -100,
     rms: 0,
     pitchHz: null,
-    lowBand: 0,
-    midBand: 0,
-    highBand: 0,
     source: 'idle',
   });
   const [copyFeedback, setCopyFeedback] = useState<string | null>(null);
+  const [localDiagExpanded, setLocalDiagExpanded] = useState(false);
 
-  // Query initial permission state once on mount
+  const phoneJoinUrl = buildPhoneJoinUrl(roomId);
+
+  // Generate offline QR code data URL whenever roomId changes
+  useEffect(() => {
+    let cancelled = false;
+    QRCode.toDataURL(phoneJoinUrl, {
+      width: 220,
+      margin: 2,
+      color: { dark: '#061221', light: '#ffffff' },
+    })
+      .then((url) => {
+        if (!cancelled) setQrDataUrl(url);
+      })
+      .catch(() => {
+        if (!cancelled) setQrDataUrl('');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [phoneJoinUrl]);
+
+  // Start CarMicReceiver for QR phone-as-wireless-mic bridge (stays live while on verifier)
+  useEffect(() => {
+    const receiver = new CarMicReceiver(
+      roomId,
+      (pkt) => {
+        microphoneEngine.ingestRemotePacket(pkt);
+      },
+      (snap) => {
+        setReceiverSnap(snap);
+      },
+    );
+    receiver.start();
+    const pollTimer = window.setInterval(() => {
+      setReceiverSnap(receiver.getSnapshot());
+    }, 500);
+
+    return () => {
+      window.clearInterval(pollTimer);
+      receiver.close();
+      // Keep last remote stream reference cleared only on room reset
+    };
+  }, [roomId]);
+
   useEffect(() => {
     void microphoneEngine.queryPermissionState().then(() => {
       setDiag(microphoneEngine.getDiagnostics());
     });
   }, []);
 
-  // High-frequency rAF loop: samples mic, paints oscilloscope canvas, and measures true screen Hz (60/90/120Hz)
+  // High-frequency rAF loop: samples mic/phone/mock, paints oscilloscope, measures screen Hz
   useEffect(() => {
     let rafId = 0;
     let lastUiSync = 0;
@@ -93,7 +147,6 @@ export function MicVerifierApp() {
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, cssW, cssH);
 
-      // Subtle centerline & guide rails
       const midY = cssH / 2;
       ctx.strokeStyle = 'rgba(148, 163, 184, 0.22)';
       ctx.lineWidth = 1;
@@ -104,7 +157,7 @@ export function MicVerifierApp() {
 
       const buf = waveformBufRef.current;
       ctx.strokeStyle = active ? tierColor : 'rgba(148, 163, 184, 0.45)';
-      ctx.lineWidth = active ? 2.6 : 1.5;
+      ctx.lineWidth = active ? 2.8 : 1.5;
       ctx.beginPath();
       for (let i = 0; i < buf.length; i += 1) {
         const x = (i / (buf.length - 1)) * cssW;
@@ -134,7 +187,6 @@ export function MicVerifierApp() {
       const tierInfo = classifyDecibelTier(sample.displayDb);
       drawWaveform(hasWave, tierInfo.color);
 
-      // Measure real refresh rate in 2D verifier mode
       fpsFrames += 1;
       const fpsElapsed = now - fpsWindowStart;
       if (fpsElapsed >= 500) {
@@ -146,7 +198,6 @@ export function MicVerifierApp() {
         fpsWindowStart = now;
       }
 
-      // Sync React readout at ~15Hz
       if (now - lastUiSync >= 66) {
         lastUiSync = now;
         setMeter({
@@ -154,9 +205,6 @@ export function MicVerifierApp() {
           dbfs: sample.dbfs,
           rms: sample.volume,
           pitchHz: sample.pitchHz ? Math.round(sample.pitchHz) : null,
-          lowBand: sample.lowBand,
-          midBand: sample.midBand,
-          highBand: sample.highBand,
           source: sample.source,
         });
         setDiag(microphoneEngine.getDiagnostics());
@@ -169,7 +217,12 @@ export function MicVerifierApp() {
     return () => cancelAnimationFrame(rafId);
   }, []);
 
-  const handleToggleMic = async () => {
+  const handleRotateRoom = () => {
+    microphoneEngine.clearRemoteInput();
+    setRoomId(rotateRoomId());
+  };
+
+  const handleToggleLocalMic = async () => {
     if (micStatus === 'active') {
       microphoneEngine.stop();
       setMicStatus('idle', null);
@@ -192,15 +245,6 @@ export function MicVerifierApp() {
     }
   };
 
-  const handleCalibrate = async () => {
-    if (micStatus !== 'active' || calibratingNoise) return;
-    setCalibratingNoise(true);
-    const floor = await microphoneEngine.calibrateNoiseFloor(800);
-    setNoiseFloor(floor);
-    setCalibratingNoise(false);
-    setDiag(microphoneEngine.getDiagnostics());
-  };
-
   const handleResetPeak = () => {
     microphoneEngine.resetPeakDb();
     setDiag(microphoneEngine.getDiagnostics());
@@ -209,6 +253,8 @@ export function MicVerifierApp() {
   const handleCopyReport = async () => {
     const report = {
       capturedAt: new Date().toISOString(),
+      roomId,
+      phoneBridge: receiverSnap,
       viewport: {
         innerWidth: window.innerWidth,
         innerHeight: window.innerHeight,
@@ -221,16 +267,15 @@ export function MicVerifierApp() {
         estimatedHz,
       },
       userAgent: navigator.userAgent,
-      micDiagnostics: microphoneEngine.getDiagnostics(),
+      localMicDiagnostics: microphoneEngine.getDiagnostics(),
     };
-    const json = JSON.stringify(report, null, 2);
     try {
-      await navigator.clipboard.writeText(json);
-      setCopyFeedback('已复制完整诊断 JSON');
+      await navigator.clipboard.writeText(JSON.stringify(report, null, 2));
+      setCopyFeedback('已复制诊断 JSON');
     } catch {
-      setCopyFeedback('剪贴板受限：请直接手机拍屏幕保存');
+      setCopyFeedback('剪贴板受限：直接拍屏即可');
     }
-    window.setTimeout(() => setCopyFeedback(null), 2800);
+    window.setTimeout(() => setCopyFeedback(null), 2600);
   };
 
   const activeTier = classifyDecibelTier(meter.displayDb);
@@ -238,11 +283,6 @@ export function MicVerifierApp() {
     0,
     Math.min(100, ((meter.displayDb - 30) / 80) * 100),
   );
-  const silentStreamWarning =
-    diag.status === 'active' &&
-    diag.activeDurationMs >= 2000 &&
-    !diag.hasNonZeroSignal;
-
   const dprVal =
     typeof window !== 'undefined'
       ? Number(window.devicePixelRatio || 1).toFixed(2)
@@ -251,131 +291,130 @@ export function MicVerifierApp() {
     typeof window !== 'undefined'
       ? `${window.screen.width}×${window.screen.height}`
       : '—';
-  const userAgentText =
-    typeof navigator !== 'undefined' ? navigator.userAgent : '—';
+  const sourceLabel =
+    meter.source === 'remote-phone'
+      ? '手机无线麦'
+      : meter.source === 'mic'
+        ? '车机本机麦'
+        : meter.source === 'mock'
+          ? '模拟推子'
+          : '待输入';
 
   return (
     <div className="mic-verifier-root">
       <div className="mv-grid">
-        {/* Column 1: Environment Checks & Permission Handshake */}
-        <section className="mv-card">
+        {/* Column 1: QR Phone-as-Wireless-Mic Pairing (Primary Recommended Path) */}
+        <section
+          className={`mv-card ${receiverSnap.isReceivingLive ? 'mv-card-live' : ''}`}
+        >
           <div className="mv-card-header">
-            <h2>① 车机麦克风权限握手测试</h2>
-            <span className={`mv-status-badge status-${diag.status}`}>
-              {diag.status === 'active'
-                ? '收音已激活'
-                : diag.status === 'starting'
-                  ? '申请中...'
-                  : diag.status === 'denied'
-                    ? '权限被拒绝'
-                    : diag.status === 'insecure-context'
-                      ? '非 HTTPS'
-                      : diag.status === 'unsupported'
-                        ? '接口缺失'
-                        : diag.status === 'error'
-                          ? '采集报错'
-                          : '待测试'}
+            <h2>① 手机扫码当无线麦克风</h2>
+            <span
+              className={`mv-status-badge ${
+                receiverSnap.isReceivingLive
+                  ? 'status-active'
+                  : receiverSnap.connectedPhones > 0
+                    ? 'status-paired'
+                    : receiverSnap.brokerStatus === 'connected'
+                      ? 'status-ready'
+                      : 'status-idle'
+              }`}
+            >
+              {receiverSnap.isReceivingLive
+                ? '实时收音中!'
+                : receiverSnap.connectedPhones > 0
+                  ? `已连 ${receiverSnap.connectedPhones} 台手机`
+                  : receiverSnap.brokerStatus === 'connected'
+                    ? '等待扫码配对'
+                    : '连接云通道...'}
             </span>
           </div>
 
-          <div className="mv-check-grid">
-            <div className={`mv-check-item ${diag.isSecureContext ? 'ok' : 'fail'}`}>
-              <span className="mv-check-label">HTTPS 安全上下文</span>
-              <strong>{diag.isSecureContext ? 'PASS' : `FAIL (${diag.protocol})`}</strong>
+          <div className="mv-qr-stage">
+            <div className="mv-qr-box">
+              {qrDataUrl ? (
+                <img src={qrDataUrl} alt="手机扫码无线麦克风二维码" />
+              ) : (
+                <span>生成二维码...</span>
+              )}
             </div>
-            <div className={`mv-check-item ${diag.hasGetUserMedia ? 'ok' : 'fail'}`}>
-              <span className="mv-check-label">getUserMedia API</span>
-              <strong>{diag.hasGetUserMedia ? 'PASS' : 'FAIL'}</strong>
-            </div>
-            <div className={`mv-check-item ${diag.hasWebAudio ? 'ok' : 'fail'}`}>
-              <span className="mv-check-label">Web Audio 引擎</span>
-              <strong>{diag.hasWebAudio ? 'PASS' : 'FAIL'}</strong>
-            </div>
-            <div
-              className={`mv-check-item ${
-                diag.hasNonZeroSignal
-                  ? 'ok'
-                  : silentStreamWarning
-                    ? 'warn'
-                    : 'neutral'
-              }`}
-            >
-              <span className="mv-check-label">真实非零声波</span>
-              <strong>
-                {diag.hasNonZeroSignal
-                  ? '已确认 PASS'
-                  : silentStreamWarning
-                    ? '全0静音流!'
-                    : '待采集'}
-              </strong>
+            <div className="mv-qr-info">
+              <div className="mv-room-row">
+                <span className="mv-room-label">房间号</span>
+                <strong className="mv-room-code">#{roomId}</strong>
+              </div>
+              <p className="mv-qr-steps">
+                1. 用手机<strong>系统相机 / 浏览器</strong>扫左侧二维码
+                <br />
+                2. 点手机上绿色大按钮开启麦克风
+                <br />
+                3. 对着手机吼或按测试键，右侧实时飙分贝！
+              </p>
+              <div className="mv-bridge-stats">
+                <span>通道：{formatBrokerShortName(receiverSnap.activeBroker)}</span>
+                <span>
+                  手机：{receiverSnap.connectedPhones} 台 · 已收{' '}
+                  {receiverSnap.packetCount} 包
+                </span>
+              </div>
             </div>
           </div>
-
-          <button
-            type="button"
-            className={`mv-primary-btn ${diag.status === 'active' ? 'stop' : 'start'}`}
-            onClick={() => void handleToggleMic()}
-          >
-            {diag.status === 'active'
-              ? '⏹ 停止收音'
-              : '🎙️ 点击申请车机麦克风权限并开始验证'}
-          </button>
 
           <div className="mv-mode-row">
             <button
               type="button"
-              className={`mv-mode-btn ${micMode === 'raw-breath' ? 'active' : ''}`}
-              onClick={() => void handleSwitchMode('raw-breath')}
+              className="mv-secondary-btn"
+              onClick={handleRotateRoom}
             >
-              <span>吹气/呐喊直通</span>
-              <small>请求关闭系统降噪</small>
+              🔄 刷新房间码
             </button>
             <button
               type="button"
-              className={`mv-mode-btn ${micMode === 'voice-clean' ? 'active' : ''}`}
-              onClick={() => void handleSwitchMode('voice-clean')}
+              className="mv-secondary-btn"
+              onClick={() => setLocalDiagExpanded((v) => !v)}
             >
-              <span>人声增强模式</span>
-              <small>请求开启降噪/回声消除</small>
+              {localDiagExpanded ? '收起车机本机麦测试' : '展开车机本机麦测试'}
             </button>
           </div>
 
-          <button
-            type="button"
-            className="mv-secondary-btn"
-            disabled={diag.status !== 'active' || calibratingNoise}
-            onClick={() => void handleCalibrate()}
-          >
-            {calibratingNoise
-              ? '正在采样车内底噪 (0.8s)...'
-              : `校准车内环境底噪（当前门限 RMS ${noiseFloor.toFixed(4)}）`}
-          </button>
-
-          {diag.errorMessage && (
-            <div className="mv-alert fail">
-              <strong>
-                诊断结论 [{diag.errorName ?? diag.status}]
-                {diag.requestLatencyMs !== null
-                  ? ` · 响应耗时 ${diag.requestLatencyMs}ms`
-                  : ''}
-              </strong>
-              <p>{diag.errorMessage}</p>
-              {diag.likelySilentWebViewBlock && (
-                <p className="mv-alert-tip">
-                  ⚡ 判定依据：在未提前拒绝状态下 &lt;80ms 瞬间返回
-                  NotAllowedError，说明理想车机自带浏览器的 WebView
-                  原生层未放行第三方网页录音权限。后续需采用「手机扫码喊麦手柄」或「原生 WebView 壳」。
-                </p>
+          {localDiagExpanded && (
+            <div className="mv-local-panel">
+              <button
+                type="button"
+                className={`mv-primary-btn ${diag.status === 'active' ? 'stop' : 'start'}`}
+                onClick={() => void handleToggleLocalMic()}
+              >
+                {diag.status === 'active'
+                  ? '⏹ 停止本机麦'
+                  : '测试车机自带浏览器本机麦'}
+              </button>
+              <div className="mv-mode-row">
+                <button
+                  type="button"
+                  className={`mv-mode-btn ${micMode === 'raw-breath' ? 'active' : ''}`}
+                  onClick={() => void handleSwitchMode('raw-breath')}
+                >
+                  <span>吹气直通 (关降噪)</span>
+                </button>
+                <button
+                  type="button"
+                  className={`mv-mode-btn ${micMode === 'voice-clean' ? 'active' : ''}`}
+                  onClick={() => void handleSwitchMode('voice-clean')}
+                >
+                  <span>人声模式 (开降噪)</span>
+                </button>
+              </div>
+              {diag.errorMessage && (
+                <div className="mv-alert fail">
+                  <strong>
+                    [{diag.errorName ?? diag.status}]
+                    {diag.requestLatencyMs !== null
+                      ? ` · ${diag.requestLatencyMs}ms`
+                      : ''}
+                  </strong>
+                  <p>{diag.errorMessage}</p>
+                </div>
               )}
-            </div>
-          )}
-
-          {silentStreamWarning && (
-            <div className="mv-alert warn">
-              <strong>⚠️ 警告：已获取音频流，但连续 2 秒未收到任何非零声波！</strong>
-              <p>
-                请对着屏幕/顶棚大喊一声确认；如果依然全为 0，说明车机返回了静音假流或麦克风硬件被「理想同学」占用。
-              </p>
             </div>
           )}
         </section>
@@ -383,7 +422,7 @@ export function MicVerifierApp() {
         {/* Column 2: Real-Time Decibel Meter, Oscilloscope & 4-Tier Game Feel */}
         <section className="mv-card">
           <div className="mv-card-header">
-            <h2>② 实时分贝仪 & 声波验证</h2>
+            <h2>② 车机实时分贝仪 & 声波</h2>
             <button
               type="button"
               className="mv-mini-btn"
@@ -405,23 +444,29 @@ export function MicVerifierApp() {
             </div>
             <div className="mv-db-stats">
               <div>
+                <span>当前信号源</span>
+                <strong
+                  style={{
+                    color:
+                      meter.source === 'remote-phone' ? '#34d399' : '#e2e8f0',
+                  }}
+                >
+                  {sourceLabel}
+                </strong>
+              </div>
+              <div>
                 <span>最高峰值</span>
                 <strong>{diag.maxDisplayDb.toFixed(1)} dB</strong>
               </div>
               <div>
-                <span>原始 dBFS</span>
-                <strong>{meter.dbfs.toFixed(1)}</strong>
-              </div>
-              <div>
-                <span>原始 RMS</span>
-                <strong>{meter.rms.toFixed(4)}</strong>
-              </div>
-              <div>
-                <span>音高 / 来源</span>
+                <span>原始 dBFS / RMS</span>
                 <strong>
-                  {meter.pitchHz ? `${meter.pitchHz}Hz` : '—'} ·{' '}
-                  {meter.source.toUpperCase()}
+                  {meter.dbfs.toFixed(1)} / {meter.rms.toFixed(3)}
                 </strong>
+              </div>
+              <div>
+                <span>基频音高</span>
+                <strong>{meter.pitchHz ? `${meter.pitchHz} Hz` : '—'}</strong>
               </div>
             </div>
           </div>
@@ -468,14 +513,14 @@ export function MicVerifierApp() {
           </div>
 
           <p className="mv-test-guide">
-            实车建议测试：① 正常说话 ② 持续吹气（对比开关降噪差异）③ 大吼「啊——」看能否顶到 88+ dB 破音档。
+            验证通过后，点左上角 <strong>「🧊 3D 全景舞台」</strong>，可以直接拿手机对着吼来驱动车机 3D 核心变大变色！
           </p>
         </section>
 
-        {/* Column 3: Car Hardware Snapshot, Track Settings & Audio Focus Survival */}
+        {/* Column 3: Car Hardware Snapshot & Diagnostics */}
         <section className="mv-card">
           <div className="mv-card-header">
-            <h2>③ 实车硬件参数 & 焦点日志</h2>
+            <h2>③ 实车屏幕与环境参数</h2>
             <button
               type="button"
               className="mv-mini-btn"
@@ -487,7 +532,7 @@ export function MicVerifierApp() {
 
           <div className="mv-kv-list">
             <div className="mv-kv-row">
-              <span>浏览器视口 / Screen</span>
+              <span>实车浏览器视口 / Screen</span>
               <strong>
                 {viewportWidth}×{viewportHeight} / {screenRes}
               </strong>
@@ -499,57 +544,31 @@ export function MicVerifierApp() {
               </strong>
             </div>
             <div className="mv-kv-row">
-              <span>音轨名称 / 设备数</span>
+              <span>无线通道状态</span>
               <strong>
-                {diag.trackLabel ?? '未授权'} (
-                {diag.inputDeviceCount ?? '—'} 麦)
+                {receiverSnap.brokerStatus} ·{' '}
+                {formatBrokerShortName(receiverSnap.activeBroker)}
               </strong>
             </div>
             <div className="mv-kv-row">
-              <span>采样率 / Context</span>
-              <strong>
-                {diag.sampleRate ? `${diag.sampleRate} Hz` : '—'} /{' '}
-                {diag.audioContextState ?? 'idle'}
-              </strong>
+              <span>手机配对链接（也可手动发给手机打开）</span>
+              <code className="mv-link-code">{phoneJoinUrl}</code>
             </div>
             <div className="mv-kv-row">
-              <span>生效降噪 / 回声 / AGC</span>
+              <span>本机麦设置 (NS/EC/AGC)</span>
               <strong>
                 {diag.appliedSettings
                   ? `NS:${formatBoolFlag(diag.appliedSettings.noiseSuppression)} · EC:${formatBoolFlag(diag.appliedSettings.echoCancellation)} · AGC:${formatBoolFlag(diag.appliedSettings.autoGainControl)}`
-                  : '待授权读取'}
-              </strong>
-            </div>
-            <div className="mv-kv-row">
-              <span>音频焦点中断次数</span>
-              <strong>
-                {diag.interruptionCount} 次
-                {diag.trackMuted ? ' (当前被系统静音)' : ''}
+                  : `状态：${diag.status}`}
               </strong>
             </div>
           </div>
 
           <div className="mv-ua-box">
-            <span>User-Agent</span>
-            <code>{userAgentText}</code>
-          </div>
-
-          <div className="mv-log-box">
-            <div className="mv-log-title">
-              焦点抢占与事件日志（收音时可喊“理想同学”测是否被抢麦）
-            </div>
-            {diag.events.length === 0 ? (
-              <div className="mv-log-empty">点击左侧「申请麦克风权限」开始记录…</div>
-            ) : (
-              <ul className="mv-log-list">
-                {diag.events.map((ev, idx) => (
-                  <li key={`${ev.time}-${idx}`}>
-                    <span className="mv-log-time">{ev.time}</span>
-                    <span>{ev.message}</span>
-                  </li>
-                ))}
-              </ul>
-            )}
+            <span>车机浏览器 User-Agent</span>
+            <code>
+              {typeof navigator !== 'undefined' ? navigator.userAgent : '—'}
+            </code>
           </div>
         </section>
       </div>

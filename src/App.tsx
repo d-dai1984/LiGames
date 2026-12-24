@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { PhoneMicController } from './apps/phone-mic/PhoneMicController';
 import { getCockpitApp } from './apps/registry';
 import { CockpitDevOverlay } from './components/CockpitDevOverlay';
 import { getScreenPreset } from './config/screenPresets';
@@ -13,7 +14,17 @@ interface BoxSize {
   height: number;
 }
 
-export function App() {
+function getPhoneRoleRoom(): string | null {
+  if (typeof window === 'undefined') return null;
+  const params = new URLSearchParams(window.location.search);
+  if (params.get('role') === 'phone') {
+    const raw = (params.get('room') ?? '').trim().toUpperCase();
+    return /^[A-Z0-9]{4,12}$/.test(raw) ? raw : 'DEFAULT';
+  }
+  return null;
+}
+
+function CockpitShell() {
   const hostRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
 
@@ -148,6 +159,14 @@ export function App() {
       </div>
     </main>
   );
+}
+
+export function App() {
+  const phoneRoomId = getPhoneRoleRoom();
+  if (phoneRoomId !== null) {
+    return <PhoneMicController roomId={phoneRoomId} />;
+  }
+  return <CockpitShell />;
 }
 
 export default App;

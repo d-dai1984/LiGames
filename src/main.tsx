@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { App } from './App';
 import './styles/cockpit.css';
 import './styles/mic-verifier.css';
+import './styles/phone-mic.css';
 
 // Prevent browser-level pinch zoom / double-tap gesture interference in in-car Chromium WebViews
 if (typeof window !== 'undefined') {

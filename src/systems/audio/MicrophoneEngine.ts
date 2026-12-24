@@ -5,6 +5,7 @@ import {
   normalizeAboveNoiseFloor,
 } from './audioMath';
 import { rmsToDbfs, rmsToDisplayDecibels } from './decibelMath';
+import type { RemoteMicPacket } from './RemoteMicBridge';
 
 export type MicCaptureMode = 'raw-breath' | 'voice-clean';
 
@@ -17,7 +18,7 @@ export type MicStatus =
   | 'insecure-context'
   | 'error';
 
-export type AudioSourceKind = 'mic' | 'mock' | 'idle';
+export type AudioSourceKind = 'mic' | 'remote-phone' | 'mock' | 'idle';
 
 export type PermissionApiState =
   | 'granted'
@@ -149,6 +150,11 @@ export class MicrophoneEngine {
     pitchHz: 260,
   };
 
+  // Remote phone-as-wireless-mic state
+  private lastRemotePacketAtMs: number | null = null;
+  private remoteFrame: AudioTelemetryFrame = createEmptyAudioTelemetry();
+  private remoteWaveform = new Float32Array(32);
+
   // Diagnostic telemetry fields
   private permissionApiState: PermissionApiState = 'unknown';
   private requestLatencyMs: number | null = null;
@@ -200,6 +206,40 @@ export class MicrophoneEngine {
       ...this.mockState,
       ...partial,
     };
+  }
+
+  /**
+   * Injects a real-time packet received from a paired phone wireless microphone controller.
+   */
+  ingestRemotePacket(pkt: RemoteMicPacket): void {
+    this.lastRemotePacketAtMs = performance.now();
+    this.remoteFrame.volume = Math.max(0, Math.min(1, pkt.rms));
+    this.remoteFrame.normalizedVolume = Math.max(0, Math.min(1, pkt.norm));
+    this.remoteFrame.dbfs = Math.max(-100, Math.min(0, pkt.dbfs));
+    this.remoteFrame.displayDb = Math.max(30, Math.min(110, pkt.db));
+    this.remoteFrame.isTriggering = Boolean(pkt.trig);
+    this.remoteFrame.pitchHz = pkt.pitchHz;
+    this.remoteFrame.lowBand = Math.max(0, Math.min(1, pkt.low));
+    this.remoteFrame.midBand = Math.max(0, Math.min(1, pkt.mid));
+    this.remoteFrame.highBand = Math.max(0, Math.min(1, pkt.high));
+    this.remoteFrame.source = 'remote-phone';
+    this.remoteFrame.noiseFloor = this.noiseFloor;
+
+    if (this.remoteFrame.displayDb > this.maxDisplayDb) {
+      this.maxDisplayDb = this.remoteFrame.displayDb;
+    }
+
+    if (Array.isArray(pkt.wave) && pkt.wave.length > 0) {
+      const len = Math.min(this.remoteWaveform.length, pkt.wave.length);
+      for (let i = 0; i < len; i += 1) {
+        this.remoteWaveform[i] = Math.max(-1, Math.min(1, pkt.wave[i] / 100));
+      }
+    }
+  }
+
+  clearRemoteInput(): void {
+    this.lastRemotePacketAtMs = null;
+    this.remoteWaveform.fill(0);
   }
 
   async queryPermissionState(): Promise<PermissionApiState> {
@@ -562,6 +602,22 @@ export class MicrophoneEngine {
       return true;
     }
 
+    if (
+      this.lastRemotePacketAtMs !== null &&
+      performance.now() - this.lastRemotePacketAtMs < 650
+    ) {
+      const src = this.remoteWaveform;
+      const maxSrcIdx = src.length - 1;
+      for (let i = 0; i < outLen; i += 1) {
+        const pos = (i / Math.max(1, outLen - 1)) * maxSrcIdx;
+        const idx0 = Math.floor(pos);
+        const idx1 = Math.min(maxSrcIdx, idx0 + 1);
+        const frac = pos - idx0;
+        target[i] = src[idx0] * (1 - frac) + src[idx1] * frac;
+      }
+      return true;
+    }
+
     target.fill(0);
     return false;
   }
@@ -641,6 +697,29 @@ export class MicrophoneEngine {
       out.midBand = bands.mid;
       out.highBand = bands.high;
       out.source = 'mic';
+      out.noiseFloor = this.noiseFloor;
+      return out;
+    }
+
+    if (
+      this.lastRemotePacketAtMs !== null &&
+      performance.now() - this.lastRemotePacketAtMs < 650
+    ) {
+      const r = this.remoteFrame;
+      this.smoothedVolume = this.smoothedVolume * 0.45 + r.normalizedVolume * 0.55;
+      this.peakVolume = Math.max(this.smoothedVolume, this.peakVolume * 0.96);
+
+      out.volume = r.volume;
+      out.normalizedVolume = this.smoothedVolume;
+      out.peak = this.peakVolume;
+      out.dbfs = r.dbfs;
+      out.displayDb = r.displayDb;
+      out.isTriggering = r.isTriggering;
+      out.pitchHz = r.pitchHz;
+      out.lowBand = r.lowBand;
+      out.midBand = r.midBand;
+      out.highBand = r.highBand;
+      out.source = 'remote-phone';
       out.noiseFloor = this.noiseFloor;
       return out;
     }
