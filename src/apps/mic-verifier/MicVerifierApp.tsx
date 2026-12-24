@@ -51,9 +51,11 @@ export function MicVerifierApp() {
     roomId,
     brokerStatus: 'connecting',
     activeBroker: null,
+    lines: [],
     connectedPhones: 0,
     packetCount: 0,
     lastPhoneId: null,
+    lastLineLabel: null,
     lastPacketAtMs: null,
     isReceivingLive: false,
   });
@@ -351,13 +353,27 @@ export function MicVerifierApp() {
                 3. 对着手机吼或按测试键，右侧实时飙分贝！
               </p>
               <div className="mv-bridge-stats">
-                <span>通道：{formatBrokerShortName(receiverSnap.activeBroker)}</span>
                 <span>
                   手机：{receiverSnap.connectedPhones} 台 · 已收{' '}
                   {receiverSnap.packetCount} 包
+                  {receiverSnap.lastLineLabel
+                    ? ` · 经由 ${receiverSnap.lastLineLabel}`
+                    : ''}
                 </span>
               </div>
             </div>
+          </div>
+
+          <div className="pm-lines-strip">
+            {receiverSnap.lines.map((line) => (
+              <span
+                key={line.id}
+                className={`line-pill ${line.status === 'connected' ? 'on' : ''}`}
+              >
+                <i />
+                {line.label}
+              </span>
+            ))}
           </div>
 
           <div className="mv-mode-row">

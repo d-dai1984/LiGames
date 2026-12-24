@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   classifyDecibelTier,
-  formatBrokerShortName,
   microphoneEngine,
   PhoneMicSender,
   type MicCaptureMode,
@@ -31,8 +30,10 @@ export function PhoneMicController({ roomId }: PhoneMicControllerProps) {
     phoneId: '—',
     brokerStatus: 'connecting',
     activeBroker: null,
+    lines: [],
     carPaired: false,
     rttMs: null,
+    lastLineLabel: null,
     sentCount: 0,
   });
   const [micStatus, setMicStatus] = useState<MicStatus>('idle');
@@ -40,12 +41,13 @@ export function PhoneMicController({ roomId }: PhoneMicControllerProps) {
   const [micError, setMicError] = useState<string | null>(null);
   const [displayDb, setDisplayDb] = useState(30);
   const [peakDb, setPeakDb] = useState(30);
+  const [localRms, setLocalRms] = useState(0);
+  const [audioCtxState, setAudioCtxState] = useState<string>('idle');
   const [pitchHz, setPitchHz] = useState<number | null>(null);
   const [isPulsing, setIsPulsing] = useState(false);
 
   const inWeChat = isWeChatBrowser();
 
-  // Connect to car room over WSS MQTT
   useEffect(() => {
     const sender = new PhoneMicSender(roomId, (snap) => {
       setConnSnap(snap);
@@ -64,7 +66,6 @@ export function PhoneMicController({ roomId }: PhoneMicControllerProps) {
     };
   }, [roomId]);
 
-  // 25Hz real-time streaming loop (mic audio or hold-to-test 96dB pulse)
   useEffect(() => {
     let lastUiAt = 0;
 
@@ -123,8 +124,11 @@ export function PhoneMicController({ roomId }: PhoneMicControllerProps) {
 
       if (now - lastUiAt >= 80) {
         lastUiAt = now;
+        const diag = microphoneEngine.getDiagnostics();
         setDisplayDb(sample.displayDb);
         setPeakDb((prev) => Math.max(prev, sample.displayDb));
+        setLocalRms(sample.volume);
+        setAudioCtxState(diag.audioContextState ?? 'idle');
         setPitchHz(sample.pitchHz ? Math.round(sample.pitchHz) : null);
       }
     }, 40);
@@ -141,7 +145,7 @@ export function PhoneMicController({ roomId }: PhoneMicControllerProps) {
         wakeLockRef.current = await nav.wakeLock.request('screen');
       }
     } catch {
-      // Optional API; safe to ignore
+      // Optional
     }
   };
 
@@ -174,6 +178,7 @@ export function PhoneMicController({ roomId }: PhoneMicControllerProps) {
   };
 
   const handlePulseStart = () => {
+    microphoneEngine.resumeIfNeeded();
     pulsingTestRef.current = true;
     setIsPulsing(true);
   };
@@ -181,7 +186,6 @@ export function PhoneMicController({ roomId }: PhoneMicControllerProps) {
   const handlePulseEnd = () => {
     pulsingTestRef.current = false;
     setIsPulsing(false);
-    // Send one calm frame so the car meter drops immediately upon release
     senderRef.current?.sendMicFrame({
       db: 30,
       dbfs: -100,
@@ -200,11 +204,17 @@ export function PhoneMicController({ roomId }: PhoneMicControllerProps) {
   const meterPct = Math.max(0, Math.min(100, ((displayDb - 30) / 80) * 100));
 
   return (
-    <div className="pm-root">
+    <div
+      className="pm-root"
+      onPointerDown={() => microphoneEngine.resumeIfNeeded()}
+    >
       <header className="pm-header">
         <div className="pm-brand">
-          <span className="pm-dot" style={{ background: connSnap.carPaired ? '#10b981' : '#f59e0b' }} />
-          <strong>无线喊麦手柄</strong>
+          <span
+            className="pm-dot"
+            style={{ background: connSnap.carPaired ? '#10b981' : '#f59e0b' }}
+          />
+          <strong>无线喊麦手柄 v3</strong>
           <span className="pm-room-badge">#{roomId}</span>
         </div>
         <div className="pm-conn-status">
@@ -213,18 +223,35 @@ export function PhoneMicController({ roomId }: PhoneMicControllerProps) {
               已连车机 {connSnap.rttMs !== null ? `· ${connSnap.rttMs}ms` : ''}
             </span>
           ) : connSnap.brokerStatus === 'connected' ? (
-            <span className="pm-wait">云端已连 · 等待车机回应</span>
+            <span className="pm-wait">线路已通 · 等车机</span>
           ) : (
-            <span className="pm-wait">{formatBrokerShortName(connSnap.activeBroker)}...</span>
+            <span className="pm-wait">三线连接中...</span>
           )}
         </div>
       </header>
 
-      {inWeChat && (micStatus === 'denied' || micStatus === 'unsupported' || micStatus === 'error') && (
-        <div className="pm-wechat-banner">
-          微信内置浏览器可能限制录音权限！请点击右上角 <strong>···</strong> 选择「<strong>在默认浏览器 / Safari 中打开</strong>」，再点开启麦克风。
-        </div>
-      )}
+      {/* 3-line parallel mesh live indicator strip */}
+      <div className="pm-lines-strip">
+        {connSnap.lines.map((line) => (
+          <span
+            key={line.id}
+            className={`line-pill ${line.status === 'connected' ? 'on' : ''}`}
+          >
+            <i />
+            {line.label}
+          </span>
+        ))}
+      </div>
+
+      {inWeChat &&
+        (micStatus === 'denied' ||
+          micStatus === 'unsupported' ||
+          micStatus === 'error') && (
+          <div className="pm-wechat-banner">
+            微信内置浏览器可能限制录音权限！请点右上角 <strong>···</strong>{' '}
+            选择「<strong>在默认浏览器 / Safari 中打开</strong>」。
+          </div>
+        )}
 
       <main className="pm-main">
         <div
@@ -239,7 +266,8 @@ export function PhoneMicController({ roomId }: PhoneMicControllerProps) {
           </span>
           <span className="pm-db-unit">dB · {tier.label}</span>
           <span className="pm-db-meta">
-            峰值 {peakDb.toFixed(1)} dB {pitchHz ? `· ${pitchHz}Hz` : ''} · 已发 {connSnap.sentCount} 包
+            峰值 {peakDb.toFixed(1)} dB {pitchHz ? `· ${pitchHz}Hz` : ''} · 发{' '}
+            {connSnap.sentCount} 包
           </span>
         </div>
 
@@ -248,6 +276,12 @@ export function PhoneMicController({ roomId }: PhoneMicControllerProps) {
             className="pm-bar-fill"
             style={{ width: `${meterPct}%`, backgroundColor: tier.color }}
           />
+        </div>
+
+        <div className="pm-diag-strip">
+          <span>麦状态: {micStatus}</span>
+          <span>AudioCtx: {audioCtxState}</span>
+          <span>本机RMS: {localRms.toFixed(4)}</span>
         </div>
 
         <button
@@ -291,11 +325,13 @@ export function PhoneMicController({ roomId }: PhoneMicControllerProps) {
         >
           {isPulsing
             ? '🔥 正在向车机狂喷 96 dB 测试声波！'
-            : '🔥 按住测试 96 dB 狂吼信号（免开麦秒测连接）'}
+            : '🔥 按住测试 96 dB 狂吼信号（免开麦秒测三线）'}
         </button>
 
         <p className="pm-tip">
-          保持此页面亮屏，对着手机说话 / 吹气 / 大喊，理想车机大屏会同步跳动分贝表和声波！也可在车机顶部切换到「3D 全景舞台」用手机吼动 3D 能量球。
+          {connSnap.lastLineLabel
+            ? `当前最快通路：${connSnap.lastLineLabel}。保持本页亮屏对着手机吼，车机大屏会同步跳动！`
+            : '三线全并发（443穿透 + 国内EMQX + 全球EMQX），任一亮绿灯即可实时互通。'}
         </p>
       </main>
     </div>

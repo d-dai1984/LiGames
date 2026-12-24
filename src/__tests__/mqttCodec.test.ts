@@ -21,6 +21,13 @@ describe('MQTT 3.1.1 WebSocket codec', () => {
     expect(Array.from(pingPkt)).toEqual([0xc0, 0x00]);
   });
 
+  it('encodes username/password flags (0xc2) for port-443 authenticated brokers', () => {
+    const pkt = encodeMqttConnect('li-phone-XYZ', 20, 'public', 'public');
+    expect(pkt[0]).toBe(0x10);
+    // Byte layout: [0x10, remLen, 0x00, 0x04, 'M','Q','T','T', 0x04, flags, ...]
+    expect(pkt[9]).toBe(0xc2);
+  });
+
   it('round-trips JSON PUBLISH payloads including Chinese text and handles coalesced frames', () => {
     const topic = 'ligames/v1/K9M4PZ/mic';
     const json = JSON.stringify({

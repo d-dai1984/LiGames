@@ -126,10 +126,12 @@ export class MicrophoneEngine {
   private audioContext: AudioContext | null = null;
   private analyser: AnalyserNode | null = null;
   private sourceNode: MediaStreamAudioSourceNode | null = null;
+  private silentGain: GainNode | null = null;
   private mediaStream: MediaStream | null = null;
   private activeTrack: MediaStreamTrack | null = null;
 
   private timeDomainBuffer = new Float32Array(2048);
+  private byteTimeBuffer = new Uint8Array(2048);
   private freqBuffer = new Uint8Array(1024);
 
   private mode: MicCaptureMode = 'raw-breath';
@@ -311,6 +313,15 @@ export class MicrophoneEngine {
     };
   }
 
+  /**
+   * Safe helper called from any mobile pointer/touch gesture to wake up a suspended AudioContext.
+   */
+  resumeIfNeeded(): void {
+    if (this.audioContext && this.audioContext.state === 'suspended') {
+      void this.audioContext.resume().catch(() => undefined);
+    }
+  }
+
   async start(mode: MicCaptureMode = this.mode): Promise<MicStatus> {
     this.stop();
     this.mode = mode;
@@ -326,11 +337,6 @@ export class MicrophoneEngine {
       return this.status;
     }
 
-    const priorPermState = await this.queryPermissionState();
-    this.pushEvent(
-      `发起拾音请求（${mode === 'raw-breath' ? '吹气直通/关降噪' : '人声/开降噪'}，权限预检: ${priorPermState}）`,
-    );
-
     if (!window.isSecureContext) {
       this.status = 'insecure-context';
       this.errorName = 'SecurityError';
@@ -344,53 +350,98 @@ export class MicrophoneEngine {
       this.status = 'unsupported';
       this.errorName = 'NotSupportedError';
       this.errorMessage =
-        '当前车机浏览器缺少 navigator.mediaDevices.getUserMedia 接口。';
+        '当前浏览器缺少 navigator.mediaDevices.getUserMedia 接口。';
       this.pushEvent('拦截：浏览器未暴露 getUserMedia 接口');
       return this.status;
     }
 
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext })
+        .webkitAudioContext;
+
+    if (!AudioCtx) {
+      this.status = 'unsupported';
+      this.errorName = 'NotSupportedError';
+      this.errorMessage = '浏览器缺少 Web AudioContext 支持。';
+      this.pushEvent('失败：缺少 Web AudioContext');
+      return this.status;
+    }
+
+    // CRITICAL for iOS Safari & mobile WKWebView:
+    // Create and resume AudioContext + initiate getUserMedia SYNCHRONOUSLY inside the user click stack
+    // BEFORE any `await` so the user activation token never expires.
+    const priorPermState = this.permissionApiState;
     this.status = 'starting';
     const rawBreath = mode === 'raw-breath';
     const reqStart = performance.now();
+    this.pushEvent(
+      `发起拾音请求（${rawBreath ? '吹气直通/关降噪' : '人声/开降噪'}，同步手势激活）`,
+    );
 
+    let ctx: AudioContext | null = null;
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
+      ctx = new AudioCtx();
+      void ctx.resume().catch(() => undefined);
+    } catch {
+      ctx = null;
+    }
+
+    const streamPromise = navigator.mediaDevices
+      .getUserMedia({
         audio: {
           echoCancellation: !rawBreath,
           noiseSuppression: !rawBreath,
           autoGainControl: !rawBreath,
-          channelCount: 1,
         },
         video: false,
+      })
+      .catch((constraintErr) => {
+        const name = constraintErr instanceof Error ? constraintErr.name : '';
+        if (
+          name === 'NotAllowedError' ||
+          name === 'PermissionDeniedError' ||
+          name === 'NotFoundError'
+        ) {
+          throw constraintErr;
+        }
+        // Retry with most compatible constraint on phones that reject disabled DSP flags
+        return navigator.mediaDevices.getUserMedia({
+          audio: true,
+          video: false,
+        });
       });
 
+    // Query permissions in background without blocking the user gesture
+    void this.queryPermissionState();
+
+    try {
+      const stream = await streamPromise;
       this.requestLatencyMs = Math.round(performance.now() - reqStart);
 
-      const AudioCtx =
-        window.AudioContext ||
-        (window as unknown as { webkitAudioContext?: typeof AudioContext })
-          .webkitAudioContext;
-
-      if (!AudioCtx) {
-        stream.getTracks().forEach((track) => track.stop());
-        this.status = 'unsupported';
-        this.errorName = 'NotSupportedError';
-        this.errorMessage = '浏览器缺少 Web AudioContext 支持。';
-        this.pushEvent('失败：缺少 Web AudioContext');
-        return this.status;
+      if (!ctx || ctx.state === 'closed') {
+        ctx = new AudioCtx();
       }
-
-      const ctx = new AudioCtx();
       if (ctx.state === 'suspended') {
-        await ctx.resume();
+        // Guard against iOS resume() hanging forever after permission sheet
+        await Promise.race([
+          ctx.resume().catch(() => undefined),
+          new Promise<void>((resolve) => window.setTimeout(resolve, 400)),
+        ]);
       }
 
       const analyser = ctx.createAnalyser();
       analyser.fftSize = 2048;
-      analyser.smoothingTimeConstant = rawBreath ? 0.55 : 0.72;
+      analyser.smoothingTimeConstant = rawBreath ? 0.52 : 0.7;
 
       const sourceNode = ctx.createMediaStreamSource(stream);
+      // Connect through a zero-gain node to destination to keep iOS WebKit pulling PCM frames
+      const silentGain = ctx.createGain();
+      silentGain.gain.value = 0;
+
       sourceNode.connect(analyser);
+      analyser.connect(silentGain);
+      silentGain.connect(ctx.destination);
 
       const audioTrack = stream.getAudioTracks()[0] ?? null;
       this.mediaStream = stream;
@@ -398,7 +449,9 @@ export class MicrophoneEngine {
       this.audioContext = ctx;
       this.analyser = analyser;
       this.sourceNode = sourceNode;
+      this.silentGain = silentGain;
       this.timeDomainBuffer = new Float32Array(analyser.fftSize);
+      this.byteTimeBuffer = new Uint8Array(analyser.fftSize);
       this.freqBuffer = new Uint8Array(analyser.frequencyBinCount);
       this.startedAtMs = performance.now();
       this.status = 'active';
@@ -431,11 +484,12 @@ export class MicrophoneEngine {
         };
       }
 
-      ctx.onstatechange = () => {
-        if (this.status === 'active' && ctx.state !== 'running') {
+      const activeCtx = ctx;
+      activeCtx.onstatechange = () => {
+        if (this.status === 'active' && activeCtx.state !== 'running') {
           this.interruptionCount += 1;
-          this.pushEvent(`AudioContext 状态切换为 ${ctx.state}`);
-        } else if (this.status === 'active' && ctx.state === 'running') {
+          this.pushEvent(`AudioContext 状态切换为 ${activeCtx.state}`);
+        } else if (this.status === 'active' && activeCtx.state === 'running') {
           this.pushEvent('AudioContext 恢复 running');
         }
       };
@@ -514,6 +568,14 @@ export class MicrophoneEngine {
         // Ignore disconnect errors
       }
       this.analyser = null;
+    }
+    if (this.silentGain) {
+      try {
+        this.silentGain.disconnect();
+      } catch {
+        // Ignore disconnect errors
+      }
+      this.silentGain = null;
     }
     if (this.mediaStream) {
       this.mediaStream.getTracks().forEach((track) => track.stop());
@@ -657,10 +719,22 @@ export class MicrophoneEngine {
     }
 
     if (this.status === 'active' && this.analyser && this.audioContext) {
+      if (this.audioContext.state === 'suspended') {
+        void this.audioContext.resume().catch(() => undefined);
+      }
+
       this.analyser.getFloatTimeDomainData(this.timeDomainBuffer);
       this.analyser.getByteFrequencyData(this.freqBuffer);
 
-      const rms = computeRmsVolume(this.timeDomainBuffer);
+      let rms = computeRmsVolume(this.timeDomainBuffer);
+      if (rms === 0 && typeof this.analyser.getByteTimeDomainData === 'function') {
+        this.analyser.getByteTimeDomainData(this.byteTimeBuffer);
+        for (let i = 0; i < this.byteTimeBuffer.length; i += 1) {
+          this.timeDomainBuffer[i] = (this.byteTimeBuffer[i] - 128) / 128;
+        }
+        rms = computeRmsVolume(this.timeDomainBuffer);
+      }
+
       if (!this.hasNonZeroSignal && rms > 0.0002) {
         this.hasNonZeroSignal = true;
         this.pushEvent(`首次检测到真实非零声波信号 (RMS=${rms.toFixed(4)})`);

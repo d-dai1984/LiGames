@@ -41,22 +41,50 @@ function packPacket(headerByte: number, body: Uint8Array): Uint8Array {
 }
 
 /**
- * Encodes an MQTT 3.1.1 CONNECT packet (Clean Session = 1).
+ * Encodes an MQTT 3.1.1 CONNECT packet (Clean Session = 1) with optional username/password auth.
  */
-export function encodeMqttConnect(clientId: string, keepAliveSec = 20): Uint8Array {
+export function encodeMqttConnect(
+  clientId: string,
+  keepAliveSec = 20,
+  username?: string,
+  password?: string,
+): Uint8Array {
   const safeKeepAlive = Math.max(5, Math.min(65535, Math.round(keepAliveSec)));
+  let connectFlags = 0x02; // Clean Session
+  const chunks: Uint8Array[] = [];
+
+  chunks.push(encodeUtf8String(clientId));
+  if (username !== undefined) {
+    connectFlags |= 0x80;
+    chunks.push(encodeUtf8String(username));
+  }
+  if (password !== undefined) {
+    connectFlags |= 0x40;
+    chunks.push(encodeUtf8String(password));
+  }
+
   const variableHeader = new Uint8Array([
     0x00, 0x04, // Protocol Name length (4)
     0x4d, 0x51, 0x54, 0x54, // "MQTT"
     0x04, // Protocol Level 4 (3.1.1)
-    0x02, // Connect Flags: Clean Session
+    connectFlags,
     (safeKeepAlive >> 8) & 0xff,
     safeKeepAlive & 0xff,
   ]);
-  const clientIdBytes = encodeUtf8String(clientId);
-  const body = new Uint8Array(variableHeader.length + clientIdBytes.length);
+
+  let totalLen = variableHeader.length;
+  for (const chunk of chunks) {
+    totalLen += chunk.length;
+  }
+
+  const body = new Uint8Array(totalLen);
   body.set(variableHeader, 0);
-  body.set(clientIdBytes, variableHeader.length);
+  let offset = variableHeader.length;
+  for (const chunk of chunks) {
+    body.set(chunk, offset);
+    offset += chunk.length;
+  }
+
   return packPacket(0x10, body);
 }
 
@@ -163,24 +191,35 @@ export type MqttConnectionStatus =
   | 'reconnecting'
   | 'error';
 
+export interface MqttBrokerConfig {
+  id: string;
+  label: string;
+  url: string;
+  username?: string;
+  password?: string;
+}
+
 export interface MqttWsOptions {
-  brokers: readonly string[];
+  broker: MqttBrokerConfig;
   clientIdPrefix: string;
   keepAliveSec?: number;
   connectTimeoutMs?: number;
-  onStatus?: (status: MqttConnectionStatus, brokerUrl: string | null) => void;
-  onMessage?: (topic: string, payload: string) => void;
+  reconnectDelayMs?: number;
+  onStatus?: (status: MqttConnectionStatus, broker: MqttBrokerConfig) => void;
+  onMessage?: (topic: string, payload: string, broker: MqttBrokerConfig) => void;
 }
 
+/**
+ * Single-broker persistent MQTT over WebSocket connection (never rotates across
+ * unrelated clusters, avoiding split-brain between car and phone).
+ */
 export class MqttWsConnection {
   private readonly options: MqttWsOptions;
   private readonly subscriptions = new Set<string>();
   private ws: WebSocket | null = null;
-  private brokerIndex = 0;
   private packetIdCounter = 1;
   private disposed = false;
   private connected = false;
-  private activeBroker: string | null = null;
   private connectTimer: number | null = null;
   private pingTimer: number | null = null;
   private reconnectTimer: number | null = null;
@@ -190,8 +229,8 @@ export class MqttWsConnection {
     this.options = options;
   }
 
-  getActiveBroker(): string | null {
-    return this.activeBroker;
+  getBroker(): MqttBrokerConfig {
+    return this.options.broker;
   }
 
   isConnected(): boolean {
@@ -200,7 +239,7 @@ export class MqttWsConnection {
 
   connect(): void {
     this.disposed = false;
-    this.openCurrentBroker('connecting');
+    this.openSocket('connecting');
   }
 
   subscribe(topic: string): void {
@@ -240,7 +279,7 @@ export class MqttWsConnection {
       }
       this.ws = null;
     }
-    this.options.onStatus?.('idle', null);
+    this.options.onStatus?.('idle', this.options.broker);
   }
 
   private clearTimers(): void {
@@ -258,15 +297,14 @@ export class MqttWsConnection {
     }
   }
 
-  private openCurrentBroker(statusLabel: MqttConnectionStatus): void {
-    if (this.disposed || this.options.brokers.length === 0) return;
+  private openSocket(statusLabel: MqttConnectionStatus): void {
+    if (this.disposed) return;
     this.clearTimers();
     this.connected = false;
     this.rxBuffer = new Uint8Array(0);
 
-    const brokerUrl = this.options.brokers[this.brokerIndex % this.options.brokers.length];
-    this.activeBroker = brokerUrl;
-    this.options.onStatus?.(statusLabel, brokerUrl);
+    const { broker } = this.options;
+    this.options.onStatus?.(statusLabel, broker);
 
     if (this.ws) {
       try {
@@ -283,15 +321,15 @@ export class MqttWsConnection {
 
     let socket: WebSocket;
     try {
-      socket = new WebSocket(brokerUrl, 'mqtt');
+      socket = new WebSocket(broker.url, 'mqtt');
       socket.binaryType = 'arraybuffer';
     } catch {
-      this.scheduleFailover();
+      this.scheduleReconnect();
       return;
     }
 
     this.ws = socket;
-    const timeoutMs = this.options.connectTimeoutMs ?? 3500;
+    const timeoutMs = this.options.connectTimeoutMs ?? 4500;
     this.connectTimer = window.setTimeout(() => {
       if (!this.connected && !this.disposed) {
         try {
@@ -299,7 +337,7 @@ export class MqttWsConnection {
         } catch {
           // Ignore
         }
-        this.scheduleFailover();
+        this.scheduleReconnect();
       }
     }, timeoutMs);
 
@@ -307,7 +345,14 @@ export class MqttWsConnection {
       if (this.disposed || this.ws !== socket) return;
       const rand = Math.random().toString(36).slice(2, 8);
       const clientId = `${this.options.clientIdPrefix}-${rand}`;
-      socket.send(encodeMqttConnect(clientId, this.options.keepAliveSec ?? 20));
+      socket.send(
+        encodeMqttConnect(
+          clientId,
+          this.options.keepAliveSec ?? 20,
+          broker.username,
+          broker.password,
+        ),
+      );
     };
 
     socket.onmessage = (event) => {
@@ -334,29 +379,29 @@ export class MqttWsConnection {
               window.clearTimeout(this.connectTimer);
               this.connectTimer = null;
             }
-            this.options.onStatus?.('connected', brokerUrl);
+            this.options.onStatus?.('connected', broker);
             for (const topic of this.subscriptions) {
               const pid = (this.packetIdCounter++ % 65000) + 1;
               socket.send(encodeMqttSubscribe(topic, pid));
             }
             this.startKeepAlive(socket);
           } else {
-            this.scheduleFailover();
+            this.scheduleReconnect();
           }
         } else if (pkt.type === 'publish') {
-          this.options.onMessage?.(pkt.topic, pkt.payload);
+          this.options.onMessage?.(pkt.topic, pkt.payload, broker);
         }
       }
     };
 
     socket.onerror = () => {
-      // onclose will trigger failover
+      // onclose triggers reconnect
     };
 
     socket.onclose = () => {
       if (this.disposed || this.ws !== socket) return;
       this.connected = false;
-      this.scheduleFailover();
+      this.scheduleReconnect();
     };
   }
 
@@ -371,15 +416,15 @@ export class MqttWsConnection {
     }, 15000);
   }
 
-  private scheduleFailover(): void {
+  private scheduleReconnect(): void {
     if (this.disposed) return;
     this.clearTimers();
-    this.brokerIndex = (this.brokerIndex + 1) % Math.max(1, this.options.brokers.length);
-    this.options.onStatus?.('reconnecting', this.options.brokers[this.brokerIndex] ?? null);
+    this.options.onStatus?.('reconnecting', this.options.broker);
+    const delayMs = this.options.reconnectDelayMs ?? 1800;
     this.reconnectTimer = window.setTimeout(() => {
       if (!this.disposed) {
-        this.openCurrentBroker('reconnecting');
+        this.openSocket('reconnecting');
       }
-    }, 1000);
+    }, delayMs);
   }
 }

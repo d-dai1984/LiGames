@@ -1,12 +1,43 @@
 import {
   MqttWsConnection,
+  type MqttBrokerConfig,
   type MqttConnectionStatus,
 } from './mqttWsClient';
 
-export const DEFAULT_MQTT_BROKERS = [
-  'wss://broker-cn.emqx.io:8084/mqtt',
-  'wss://broker.emqx.io:8084/mqtt',
+/**
+ * 3-line parallel WSS MQTT mesh:
+ * - Line 1 (port 443): penetrates car/cellular firewalls that block non-standard ports
+ * - Line 2 (EMQX CN 8084): lowest domestic latency in China
+ * - Line 3 (EMQX Global 8084): backup global cluster
+ *
+ * Both car and phone connect to ALL 3 simultaneously and deduplicate incoming packets,
+ * completely eliminating cross-cluster split-brain.
+ */
+export const DEFAULT_MQTT_LINES: readonly MqttBrokerConfig[] = [
+  {
+    id: 'p443',
+    label: '443穿透线',
+    url: 'wss://public.cloud.shiftr.io',
+    username: 'public',
+    password: 'public',
+  },
+  {
+    id: 'emqx-cn',
+    label: '国内EMQX(8084)',
+    url: 'wss://broker-cn.emqx.io:8084/mqtt',
+  },
+  {
+    id: 'emqx-global',
+    label: '全球EMQX(8084)',
+    url: 'wss://broker.emqx.io:8084/mqtt',
+  },
 ] as const;
+
+export interface LineStateSnapshot {
+  id: string;
+  label: string;
+  status: MqttConnectionStatus;
+}
 
 export interface RemoteMicPacket {
   t: 'mic';
@@ -83,21 +114,22 @@ export function rotateRoomId(): string {
 
 export function buildPhoneJoinUrl(roomId: string): string {
   if (typeof window === 'undefined') {
-    return `?role=phone&room=${encodeURIComponent(roomId)}&v=2`;
+    return `?role=phone&room=${encodeURIComponent(roomId)}&v=3`;
   }
   const url = new URL(window.location.href);
   url.search = '';
   url.hash = '';
   url.searchParams.set('role', 'phone');
   url.searchParams.set('room', roomId);
-  url.searchParams.set('v', '2');
+  url.searchParams.set('v', '3');
   return url.toString();
 }
 
 export function formatBrokerShortName(url: string | null): string {
   if (!url) return '连接中';
-  if (url.includes('broker-cn.emqx.io')) return 'EMQX 国内节点';
-  if (url.includes('broker.emqx.io')) return 'EMQX 全球备线';
+  if (url.includes('shiftr.io')) return '443穿透线';
+  if (url.includes('broker-cn.emqx.io')) return '国内EMQX';
+  if (url.includes('broker.emqx.io')) return '全球EMQX';
   return url;
 }
 
@@ -109,13 +141,91 @@ function getCarTopic(roomId: string): string {
   return `ligames/v1/${roomId}/car`;
 }
 
+class MultiLineMqttHub {
+  private readonly connections: MqttWsConnection[];
+  private readonly lineStates: Map<string, LineStateSnapshot>;
+  private readonly onStateChange: () => void;
+
+  constructor(
+    brokers: readonly MqttBrokerConfig[],
+    clientIdPrefix: string,
+    onMessage: (topic: string, payload: string, broker: MqttBrokerConfig) => void,
+    onStateChange: () => void,
+  ) {
+    this.onStateChange = onStateChange;
+    this.lineStates = new Map(
+      brokers.map((b) => [b.id, { id: b.id, label: b.label, status: 'idle' }]),
+    );
+    this.connections = brokers.map(
+      (broker) =>
+        new MqttWsConnection({
+          broker,
+          clientIdPrefix: `${clientIdPrefix}-${broker.id}`,
+          onStatus: (status, b) => {
+            this.lineStates.set(b.id, { id: b.id, label: b.label, status });
+            this.onStateChange();
+          },
+          onMessage,
+        }),
+    );
+  }
+
+  subscribeAll(topic: string): void {
+    for (const conn of this.connections) {
+      conn.subscribe(topic);
+    }
+  }
+
+  connectAll(): void {
+    for (const conn of this.connections) {
+      conn.connect();
+    }
+  }
+
+  broadcast(topic: string, payload: string): boolean {
+    let sentAny = false;
+    for (const conn of this.connections) {
+      if (conn.publish(topic, payload)) {
+        sentAny = true;
+      }
+    }
+    return sentAny;
+  }
+
+  getLines(): LineStateSnapshot[] {
+    return Array.from(this.lineStates.values());
+  }
+
+  getAggregateStatus(): MqttConnectionStatus {
+    const lines = this.getLines();
+    if (lines.some((l) => l.status === 'connected')) return 'connected';
+    if (lines.some((l) => l.status === 'connecting')) return 'connecting';
+    if (lines.some((l) => l.status === 'reconnecting')) return 'reconnecting';
+    return 'idle';
+  }
+
+  getFirstConnectedLabel(): string | null {
+    const connected = this.getLines().filter((l) => l.status === 'connected');
+    if (connected.length === 0) return null;
+    return connected.map((l) => l.label).join(' + ');
+  }
+
+  closeAll(): void {
+    for (const conn of this.connections) {
+      conn.close();
+    }
+  }
+}
+
 export interface CarReceiverSnapshot {
   roomId: string;
   brokerStatus: MqttConnectionStatus;
   activeBroker: string | null;
+  lines: LineStateSnapshot[];
   connectedPhones: number;
   packetCount: number;
   lastPhoneId: string | null;
+  lastLineLabel: string | null;
   lastPacketAtMs: number | null;
   isReceivingLive: boolean;
 }
@@ -123,18 +233,18 @@ export interface CarReceiverSnapshot {
 interface PhoneSeenRecord {
   lastSeenMs: number;
   lastPongSentMs: number;
+  lastSeq: number;
 }
 
 export class CarMicReceiver {
   private readonly roomId: string;
-  private readonly conn: MqttWsConnection;
+  private readonly hub: MultiLineMqttHub;
   private readonly onMicPacket: (pkt: RemoteMicPacket) => void;
   private readonly onStatusChange?: (snap: CarReceiverSnapshot) => void;
   private readonly seenPhones = new Map<string, PhoneSeenRecord>();
-  private brokerStatus: MqttConnectionStatus = 'idle';
-  private activeBroker: string | null = null;
   private packetCount = 0;
   private lastPhoneId: string | null = null;
+  private lastLineLabel: string | null = null;
   private lastPacketAtMs: number | null = null;
   private pruneTimer: number | null = null;
 
@@ -146,23 +256,19 @@ export class CarMicReceiver {
     this.roomId = roomId;
     this.onMicPacket = onMicPacket;
     this.onStatusChange = onStatusChange;
-    this.conn = new MqttWsConnection({
-      brokers: DEFAULT_MQTT_BROKERS,
-      clientIdPrefix: `li-car-${roomId}`,
-      onStatus: (status, broker) => {
-        this.brokerStatus = status;
-        this.activeBroker = broker;
-        this.emit();
+    this.hub = new MultiLineMqttHub(
+      DEFAULT_MQTT_LINES,
+      `li-car-${roomId}`,
+      (_topic, payload, broker) => {
+        this.handleIncoming(payload, broker);
       },
-      onMessage: (_topic, payload) => {
-        this.handleIncoming(payload);
-      },
-    });
+      () => this.emit(),
+    );
   }
 
   start(): void {
-    this.conn.subscribe(getMicTopic(this.roomId));
-    this.conn.connect();
+    this.hub.subscribeAll(getMicTopic(this.roomId));
+    this.hub.connectAll();
     this.pruneTimer = window.setInterval(() => {
       const now = Date.now();
       let changed = false;
@@ -181,14 +287,16 @@ export class CarMicReceiver {
   getSnapshot(): CarReceiverSnapshot {
     const now = Date.now();
     const isReceivingLive =
-      this.lastPacketAtMs !== null && now - this.lastPacketAtMs < 800;
+      this.lastPacketAtMs !== null && now - this.lastPacketAtMs < 850;
     return {
       roomId: this.roomId,
-      brokerStatus: this.brokerStatus,
-      activeBroker: this.activeBroker,
+      brokerStatus: this.hub.getAggregateStatus(),
+      activeBroker: this.hub.getFirstConnectedLabel(),
+      lines: this.hub.getLines(),
       connectedPhones: this.seenPhones.size,
       packetCount: this.packetCount,
       lastPhoneId: this.lastPhoneId,
+      lastLineLabel: this.lastLineLabel,
       lastPacketAtMs: this.lastPacketAtMs,
       isReceivingLive,
     };
@@ -199,10 +307,10 @@ export class CarMicReceiver {
       window.clearInterval(this.pruneTimer);
       this.pruneTimer = null;
     }
-    this.conn.close();
+    this.hub.closeAll();
   }
 
-  private handleIncoming(payload: string): void {
+  private handleIncoming(payload: string, broker: MqttBrokerConfig): void {
     let parsed: PhoneToCarPacket;
     try {
       parsed = JSON.parse(payload) as PhoneToCarPacket;
@@ -215,12 +323,29 @@ export class CarMicReceiver {
 
     const now = Date.now();
     const prev = this.seenPhones.get(parsed.phoneId);
+
+    // Deduplicate mic packets arriving over multiple parallel lines
+    if (parsed.t === 'mic') {
+      if (
+        prev &&
+        typeof parsed.seq === 'number' &&
+        parsed.seq <= prev.lastSeq &&
+        prev.lastSeq - parsed.seq < 200
+      ) {
+        return;
+      }
+    }
+
     const shouldReplyPong =
-      parsed.t === 'ping' || !prev || now - prev.lastPongSentMs >= 1000;
+      parsed.t === 'ping' || !prev || now - prev.lastPongSentMs >= 900;
 
     this.seenPhones.set(parsed.phoneId, {
       lastSeenMs: now,
       lastPongSentMs: shouldReplyPong ? now : (prev?.lastPongSentMs ?? now),
+      lastSeq:
+        parsed.t === 'mic' && typeof parsed.seq === 'number'
+          ? parsed.seq
+          : (prev?.lastSeq ?? -1),
     });
 
     if (shouldReplyPong) {
@@ -229,18 +354,20 @@ export class CarMicReceiver {
         phoneId: parsed.phoneId,
         echoSentAt: parsed.sentAt,
       };
-      this.conn.publish(getCarTopic(this.roomId), JSON.stringify(pong));
+      this.hub.broadcast(getCarTopic(this.roomId), JSON.stringify(pong));
     }
 
     if (parsed.t === 'mic') {
       this.packetCount += 1;
       this.lastPhoneId = parsed.phoneId;
+      this.lastLineLabel = broker.label;
       this.lastPacketAtMs = now;
       this.onMicPacket(parsed);
       if (this.packetCount === 1 || this.packetCount % 12 === 0 || !prev) {
         this.emit();
       }
     } else if (parsed.t === 'ping' && !prev) {
+      this.lastLineLabel = broker.label;
       this.emit();
     }
   }
@@ -255,19 +382,21 @@ export interface PhoneSenderSnapshot {
   phoneId: string;
   brokerStatus: MqttConnectionStatus;
   activeBroker: string | null;
+  lines: LineStateSnapshot[];
   carPaired: boolean;
   rttMs: number | null;
+  lastLineLabel: string | null;
   sentCount: number;
 }
 
 export class PhoneMicSender {
   private readonly roomId: string;
   private readonly phoneId: string;
-  private readonly conn: MqttWsConnection;
+  private readonly hub: MultiLineMqttHub;
   private readonly onStatusChange?: (snap: PhoneSenderSnapshot) => void;
-  private brokerStatus: MqttConnectionStatus = 'idle';
-  private activeBroker: string | null = null;
   private lastCarPongAtMs: number | null = null;
+  private lastEchoSentAt = -1;
+  private lastLineLabel: string | null = null;
   private rttMs: number | null = null;
   private sentCount = 0;
   private seq = 0;
@@ -281,28 +410,26 @@ export class PhoneMicSender {
     this.phoneId = `P-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
     this.onStatusChange = onStatusChange;
 
-    this.conn = new MqttWsConnection({
-      brokers: DEFAULT_MQTT_BROKERS,
-      clientIdPrefix: `li-phone-${roomId}-${this.phoneId}`,
-      onStatus: (status, broker) => {
-        this.brokerStatus = status;
-        this.activeBroker = broker;
-        if (status === 'connected') {
+    this.hub = new MultiLineMqttHub(
+      DEFAULT_MQTT_LINES,
+      `li-phone-${roomId}-${this.phoneId}`,
+      (_topic, payload, broker) => {
+        this.handleCarMessage(payload, broker);
+      },
+      () => {
+        if (this.hub.getAggregateStatus() === 'connected') {
           this.sendPing();
         }
         this.emit();
       },
-      onMessage: (_topic, payload) => {
-        this.handleCarMessage(payload);
-      },
-    });
+    );
   }
 
   start(): void {
-    this.conn.subscribe(getCarTopic(this.roomId));
-    this.conn.connect();
+    this.hub.subscribeAll(getCarTopic(this.roomId));
+    this.hub.connectAll();
     this.pingTimer = window.setInterval(() => {
-      if (this.conn.isConnected()) {
+      if (this.hub.getAggregateStatus() === 'connected') {
         this.sendPing();
       }
       this.emit();
@@ -317,7 +444,7 @@ export class PhoneMicSender {
       sentAt: Date.now(),
       ...data,
     };
-    const ok = this.conn.publish(getMicTopic(this.roomId), JSON.stringify(pkt));
+    const ok = this.hub.broadcast(getMicTopic(this.roomId), JSON.stringify(pkt));
     if (ok) {
       this.sentCount += 1;
     }
@@ -331,10 +458,12 @@ export class PhoneMicSender {
     return {
       roomId: this.roomId,
       phoneId: this.phoneId,
-      brokerStatus: this.brokerStatus,
-      activeBroker: this.activeBroker,
+      brokerStatus: this.hub.getAggregateStatus(),
+      activeBroker: this.hub.getFirstConnectedLabel(),
+      lines: this.hub.getLines(),
       carPaired,
       rttMs: carPaired ? this.rttMs : null,
+      lastLineLabel: this.lastLineLabel,
       sentCount: this.sentCount,
     };
   }
@@ -344,7 +473,7 @@ export class PhoneMicSender {
       window.clearInterval(this.pingTimer);
       this.pingTimer = null;
     }
-    this.conn.close();
+    this.hub.closeAll();
   }
 
   private sendPing(): void {
@@ -354,16 +483,22 @@ export class PhoneMicSender {
       sentAt: Date.now(),
       ua: typeof navigator !== 'undefined' ? navigator.userAgent.slice(0, 64) : undefined,
     };
-    this.conn.publish(getMicTopic(this.roomId), JSON.stringify(ping));
+    this.hub.broadcast(getMicTopic(this.roomId), JSON.stringify(ping));
   }
 
-  private handleCarMessage(payload: string): void {
+  private handleCarMessage(payload: string, broker: MqttBrokerConfig): void {
     try {
       const parsed = JSON.parse(payload) as RemotePongPacket;
       if (parsed.t === 'pong' && parsed.phoneId === this.phoneId) {
         this.lastCarPongAtMs = Date.now();
-        if (typeof parsed.echoSentAt === 'number') {
+        // Record fastest arriving line for each echoSentAt ping
+        if (
+          typeof parsed.echoSentAt === 'number' &&
+          parsed.echoSentAt !== this.lastEchoSentAt
+        ) {
+          this.lastEchoSentAt = parsed.echoSentAt;
           this.rttMs = Math.max(0, Date.now() - parsed.echoSentAt);
+          this.lastLineLabel = broker.label;
         }
         this.emit();
       }
