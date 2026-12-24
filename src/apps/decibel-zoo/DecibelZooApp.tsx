@@ -644,26 +644,40 @@ export function DecibelZooApp() {
             </button>
           </div>
 
-          {/* Top-Center: Stress-Relief Burst Energy Gauge */}
+          {/* Top-Center: Stress-Relief Burst Energy Gauge + Progressive Test Button */}
           <div className="zoo-hud-top-center">
-            <div className="zoo-energy-bar">
-              <div className="zoo-energy-header">
-                <span>
-                  {activeAnimal.emoji} {activeAnimal.name} ·{' '}
-                  {activeAnimal.sensitivityTag}
-                </span>
-                <span className="zoo-energy-pct">
-                  {hud.isBursting
-                    ? `${Math.max(0.1, hud.burstRemainingSec).toFixed(1)}s`
-                    : `${energyPct}%`}
-                </span>
+            <div className="zoo-center-row">
+              <div className="zoo-energy-bar">
+                <div className="zoo-energy-header">
+                  <span>
+                    {activeAnimal.emoji} {activeAnimal.name} ·{' '}
+                    {activeAnimal.sensitivityTag}
+                  </span>
+                  <span className="zoo-energy-pct">
+                    {hud.isBursting
+                      ? `${Math.max(0.1, hud.burstRemainingSec).toFixed(1)}s`
+                      : `${energyPct}%`}
+                  </span>
+                </div>
+                <div className="zoo-energy-track">
+                  <div
+                    className={`zoo-energy-fill ${hud.isBursting ? 'is-bursting' : ''}`}
+                    style={{ width: `${energyPct}%` }}
+                  />
+                </div>
               </div>
-              <div className="zoo-energy-track">
-                <div
-                  className={`zoo-energy-fill ${hud.isBursting ? 'is-bursting' : ''}`}
-                  style={{ width: `${energyPct}%` }}
-                />
-              </div>
+
+              <button
+                type="button"
+                className="zoo-pill zoo-pill-orange zoo-top-test-btn"
+                onPointerDown={handleTestVocalDown}
+                onPointerUp={handleTestVocalUp}
+                onPointerLeave={handleTestVocalCancel}
+                onPointerCancel={handleTestVocalCancel}
+              >
+                <span className="zoo-label-full">🔥 轻点挑衅 / 按住逐级吼</span>
+                <span className="zoo-label-compact">🔥 试吼</span>
+              </button>
             </div>
 
             {hud.isBursting && (
@@ -673,7 +687,7 @@ export function DecibelZooApp() {
             )}
           </div>
 
-          {/* Top-Right: 1-Tap Direct Local/iPhone Mic + Wireless QR + Progressive Test Button */}
+          {/* Top-Right: 1-Tap Direct Local/iPhone Mic + Wireless QR */}
           <div className="zoo-hud-top-right">
             <button
               type="button"
@@ -692,23 +706,11 @@ export function DecibelZooApp() {
               onClick={() => setQrModalOpen(true)}
             >
               <span className="zoo-label-full">
-                📱 手机喊麦（{phoneConnected ? '已连' : '扫码'}）
+                {phoneConnected ? '📱 已连手机' : '📱 扫码喊麦'}
               </span>
               <span className="zoo-label-compact">
                 📱 {phoneConnected ? '已连' : '扫码'}
               </span>
-            </button>
-
-            <button
-              type="button"
-              className="zoo-pill zoo-pill-orange"
-              onPointerDown={handleTestVocalDown}
-              onPointerUp={handleTestVocalUp}
-              onPointerLeave={handleTestVocalCancel}
-              onPointerCancel={handleTestVocalCancel}
-            >
-              <span className="zoo-label-full">🔥 轻点挑衅 / 按住逐级吼</span>
-              <span className="zoo-label-compact">🔥 试吼</span>
             </button>
           </div>
         </div>

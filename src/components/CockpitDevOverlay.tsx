@@ -100,6 +100,12 @@ export function CockpitDevOverlay() {
     isPortraitMobile ||
     (viewportHeight <= 470 && viewportWidth <= 1024) ||
     viewportWidth <= 680;
+  const isShortCarSim = !isCompactMobile && viewportHeight <= 540;
+  const isCarSplitZoo =
+    isZooMode &&
+    !isCompactMobile &&
+    viewportWidth <= 1380 &&
+    viewportHeight > 540;
 
   const handleToggleMic = async () => {
     if (micStatus === 'active') {
@@ -222,11 +228,15 @@ export function CockpitDevOverlay() {
               : {
                   position: 'absolute',
                   zIndex: 30,
-                  right: '16px',
-                  ...(isZooMode ? { bottom: '16px' } : { top: '16px' }),
-                  minHeight: '56px',
-                  padding: '0 16px',
-                  fontSize: '14px',
+                  right: '20px',
+                  ...(isCarSplitZoo
+                    ? { bottom: simulateSystemBars ? '208px' : '148px' }
+                    : isZooMode
+                      ? { bottom: isShortCarSim ? '14px' : '18px' }
+                      : { top: isShortCarSim ? '12px' : '18px' }),
+                  minHeight: isShortCarSim ? '50px' : '68px',
+                  padding: isShortCarSim ? '0 16px' : '0 22px',
+                  fontSize: isShortCarSim ? '15.5px' : '19px',
                   pointerEvents: 'auto',
                 }
           }
@@ -273,9 +283,23 @@ export function CockpitDevOverlay() {
                       bottom: 'max(12px, env(safe-area-inset-bottom))',
                       right: 'max(10px, env(safe-area-inset-right))',
                     }
-                : isZooMode
-                  ? { top: '14px', bottom: '84px' }
-                  : { top: '80px', bottom: '16px' }
+                : isCarSplitZoo
+                  ? {
+                      top: '16px',
+                      bottom: simulateSystemBars ? '286px' : '226px',
+                      right: '20px',
+                    }
+                  : isZooMode
+                    ? {
+                        top: '14px',
+                        bottom: isShortCarSim ? '74px' : '96px',
+                        right: '20px',
+                      }
+                    : {
+                        top: isShortCarSim ? '70px' : '96px',
+                        bottom: '18px',
+                        right: '20px',
+                      }
               : undefined
           }
         >
