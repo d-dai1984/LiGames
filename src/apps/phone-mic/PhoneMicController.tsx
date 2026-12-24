@@ -1,9 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import {
-  classifyDecibelTier,
   microphoneEngine,
   PhoneMicSender,
-  type DecibelTier,
   type MicCaptureMode,
   type MicStatus,
   type PhoneSenderSnapshot,
@@ -27,12 +25,61 @@ const REMOTE_ANIMALS: readonly RemoteAnimalOption[] = [
   { id: 'monkey', emoji: '🐵', label: '猴子' },
 ] as const;
 
-const CARTOON_TIER_COLORS: Record<DecibelTier, string> = {
-  calm: '#3CCBE0',
-  talk: '#88C417',
-  shout: '#F7C331',
-  burst: '#FF6B35',
-};
+interface PhoneVocalStage {
+  key: 'calm' | 'taunt' | 'lv1' | 'lv2' | 'lv3' | 'lv4';
+  ringLabel: string;
+  bannerText: string;
+  color: string;
+}
+
+function getPhoneVocalStage(db: number): PhoneVocalStage {
+  if (db >= 92) {
+    return {
+      key: 'lv4',
+      ringLabel: '💥 Lv.4 破音暴走!',
+      bannerText: '💥 Lv.4 破音暴走! 全场动物已失控!',
+      color: '#FF6B35',
+    };
+  }
+  if (db >= 80) {
+    return {
+      key: 'lv3',
+      ringLabel: '😱 Lv.3 颜艺狂飙',
+      bannerText: '😱 Lv.3 颜艺狂飙 — 再冲一把触发暴走!',
+      color: '#FF6B35',
+    };
+  }
+  if (db >= 69) {
+    return {
+      key: 'lv2',
+      ringLabel: '😆 Lv.2 明显变形',
+      bannerText: '😆 Lv.2 明显变形 — 音量很给力，继续吼!',
+      color: '#F7C331',
+    };
+  }
+  if (db >= 60) {
+    return {
+      key: 'lv1',
+      ringLabel: '😮 Lv.1 刚惊动',
+      bannerText: '😮 Lv.1 刚惊动 — 动物开始反应啦，再大点声!',
+      color: '#88C417',
+    };
+  }
+  if (db >= 44) {
+    return {
+      key: 'taunt',
+      ringLabel: '😏 被动物鄙视中',
+      bannerText: '😏 声音太小被动物鄙视啦！再用力吼！',
+      color: '#A855F7',
+    };
+  }
+  return {
+    key: 'calm',
+    ringLabel: '😌 乖巧待命',
+    bannerText: '😌 对着手机大吼，看看谁定力最强！',
+    color: '#3CCBE0',
+  };
+}
 
 const WAVE_SAMPLES = 32;
 
@@ -295,8 +342,8 @@ export function PhoneMicController({ roomId }: PhoneMicControllerProps) {
     );
   };
 
-  const tier = classifyDecibelTier(displayDb);
-  const ringColor = CARTOON_TIER_COLORS[tier.tier];
+  const vocalStage = getPhoneVocalStage(displayDb);
+  const ringColor = vocalStage.color;
   const meterPct = Math.max(0, Math.min(100, ((displayDb - 30) / 80) * 100));
 
   return (
@@ -355,16 +402,19 @@ export function PhoneMicController({ roomId }: PhoneMicControllerProps) {
         <main className="pm-main">
           {/* Joyful Flat-Cartoon Decibel Ring */}
           <div
-            className={`pm-db-ring ${tier.tier === 'burst' ? 'is-burst' : ''}`}
+            className={`pm-db-ring ${vocalStage.key === 'lv4' ? 'is-burst' : ''}`}
             style={{
               borderColor: ringColor,
               boxShadow: `0 8px 0 #CFE8F6, 0 0 ${Math.round(10 + meterPct * 0.35)}px ${ringColor}66`,
             }}
           >
-            <span className="pm-db-val" style={{ color: tier.tier === 'calm' ? '#3A2313' : ringColor }}>
+            <span
+              className="pm-db-val"
+              style={{ color: vocalStage.key === 'calm' ? '#3A2313' : ringColor }}
+            >
               {displayDb.toFixed(1)}
             </span>
-            <span className="pm-db-unit">dB · {tier.label}</span>
+            <span className="pm-db-unit">dB · {vocalStage.ringLabel}</span>
             <span className="pm-db-meta">
               峰值 {peakDb.toFixed(1)} dB {pitchHz ? `· ${pitchHz}Hz` : ''} · 发{' '}
               {connSnap.sentCount} 包
@@ -376,6 +426,10 @@ export function PhoneMicController({ roomId }: PhoneMicControllerProps) {
               className="pm-bar-fill"
               style={{ width: `${meterPct}%`, backgroundColor: ringColor }}
             />
+          </div>
+
+          <div className={`pm-stage-banner is-${vocalStage.key}`}>
+            {vocalStage.bannerText}
           </div>
 
           {/* 5-Animal Remote Switcher Bar for Back-Seat Passengers */}

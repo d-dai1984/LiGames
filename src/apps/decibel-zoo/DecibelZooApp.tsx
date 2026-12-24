@@ -19,6 +19,7 @@ import {
   EASTER_EGG_CATALOG,
   type AnimalId,
   type EasterEggId,
+  type EscalationLevel,
   type ExpressionTier,
   type ZooSpringFrame,
 } from './types';
@@ -30,19 +31,14 @@ interface ZooHudReadout {
   isBursting: boolean;
   burstRemainingSec: number;
   tier: ExpressionTier;
+  escalationLevel: EscalationLevel;
+  tauntBubbleText: string | null;
   source: AudioSourceKind;
 }
 
 const EGG_STORAGE_KEY = 'li-zoo-discovered-eggs-v2';
 
 const VALID_EGG_IDS = new Set<string>(EASTER_EGG_CATALOG.map((e) => e.id));
-
-const TIER_MOOD_LABELS: Record<ExpressionTier, string> = {
-  calm: '😌 贴脸乖巧',
-  talk: '😆 开始起劲',
-  shout: '😱 放肆大吼',
-  burst: '💥 破音暴走!',
-};
 
 const SOURCE_SHORT_LABELS: Record<AudioSourceKind, string> = {
   'remote-phone': '手机麦',
@@ -62,6 +58,18 @@ const NEXT_CHORUS_MODE: Record<ChorusMode, ChorusMode> = {
   trio: 'solo',
   solo: 'auto',
 };
+
+function getHudMoodLabel(
+  tier: ExpressionTier,
+  level: EscalationLevel,
+): string {
+  if (tier === 'burst' || level === 4) return '💥 Lv.4 破音暴走!';
+  if (level === 3) return '😱 Lv.3 颜艺狂飙';
+  if (level === 2) return '😆 Lv.2 明显变形';
+  if (level === 1) return '😮 Lv.1 轻微惊动';
+  if (tier === 'taunt') return '😏 太小声·挑衅中!';
+  return '😌 乖巧贴脸';
+}
 
 function loadDiscoveredEggs(): EasterEggId[] {
   if (typeof window === 'undefined') return [];
@@ -127,11 +135,14 @@ export function DecibelZooApp() {
     isReceivingLive: false,
   });
 
-  const springEngineRef = useRef<ZooSpringEngine>(new ZooSpringEngine());
+  const springEngineRef = useRef<ZooSpringEngine>(
+    new ZooSpringEngine('marmot'),
+  );
   const springFrameRef = useRef<ZooSpringFrame>(createInitialZooSpringFrame());
   const touchBoostRef = useRef<number>(0);
   const shoutHoldRef = useRef<boolean>(false);
-  const manualShoutUntilRef = useRef<number>(0);
+  const shoutPressStartRef = useRef<number>(0);
+  const manualTauntUntilRef = useRef<number>(0);
   const toastTimerRef = useRef<number | null>(null);
 
   const [hud, setHud] = useState<ZooHudReadout>({
@@ -141,10 +152,17 @@ export function DecibelZooApp() {
     isBursting: false,
     burstRemainingSec: 0,
     tier: 'calm',
+    escalationLevel: 0,
+    tauntBubbleText: null,
     source: 'idle',
   });
 
   const phoneJoinUrl = buildPhoneJoinUrl(roomId);
+
+  // Sync active lead animal's differentiated vocal profile to spring engine
+  useEffect(() => {
+    springEngineRef.current.setAnimal(animalId);
+  }, [animalId]);
 
   // Offline QR code data URL for the wireless phone mic modal
   useEffect(() => {
@@ -204,7 +222,7 @@ export function DecibelZooApp() {
     };
   }, []);
 
-  // 60Hz/90Hz frame loop: samples audio, steps spring physics, mirrors transientAudio, throttles HUD (~15Hz)
+  // 60Hz/90Hz frame loop: samples audio, steps differentiated spring physics, throttles HUD (~15Hz)
   useEffect(() => {
     let rafId = 0;
     let lastNow = performance.now();
@@ -232,9 +250,17 @@ export function DecibelZooApp() {
 
       let effectiveDb = sample.displayDb;
       if (shoutHoldRef.current) {
-        effectiveDb = Math.max(effectiveDb, 102);
-      } else if (manualShoutUntilRef.current > now) {
-        effectiveDb = Math.max(effectiveDb, 96.5);
+        const heldMs = now - shoutPressStartRef.current;
+        if (heldMs < 350) {
+          effectiveDb = Math.max(effectiveDb, 52);
+        } else {
+          // Smoothly ramp 52 -> 66 (Lv.1) -> 78 (Lv.2) -> 90 (Lv.3) -> 104 (Lv.4 Burst) over 2.2s
+          const rampT = Math.min(1, (heldMs - 350) / 2200);
+          const rampDb = 52 + rampT * 52;
+          effectiveDb = Math.max(effectiveDb, rampDb);
+        }
+      } else if (manualTauntUntilRef.current > now) {
+        effectiveDb = Math.max(effectiveDb, 52);
       }
 
       const nextFrame = springEngineRef.current.step({
@@ -264,6 +290,8 @@ export function DecibelZooApp() {
           isBursting: nextFrame.isBursting,
           burstRemainingSec: nextFrame.burstRemainingSec,
           tier: nextFrame.tier,
+          escalationLevel: nextFrame.escalationLevel,
+          tauntBubbleText: nextFrame.tauntBubbleText,
           source: sample.source,
         });
       }
@@ -317,13 +345,24 @@ export function DecibelZooApp() {
     setChorusMode((prev) => NEXT_CHORUS_MODE[prev]);
   };
 
-  const handleShoutDown = () => {
+  const handleTestVocalDown = () => {
+    manualTauntUntilRef.current = 0;
+    shoutPressStartRef.current = performance.now();
     shoutHoldRef.current = true;
-    manualShoutUntilRef.current = performance.now() + 2400;
-    springEngineRef.current.triggerManualBurst();
   };
 
-  const handleShoutUp = () => {
+  const handleTestVocalUp = () => {
+    if (!shoutHoldRef.current) return;
+    const heldMs = performance.now() - shoutPressStartRef.current;
+    shoutHoldRef.current = false;
+    if (heldMs < 350) {
+      // Quick tap: inject 1.5s weak-voice 52 dB taunt preview
+      manualTauntUntilRef.current = performance.now() + 1500;
+      springEngineRef.current.triggerManualTaunt();
+    }
+  };
+
+  const handleTestVocalCancel = () => {
     shoutHoldRef.current = false;
   };
 
@@ -360,11 +399,23 @@ export function DecibelZooApp() {
   const meterTierClass =
     hud.tier === 'burst'
       ? 'is-burst'
-      : hud.tier === 'shout'
-        ? 'is-shout'
-        : hud.tier === 'talk'
-          ? 'is-talk'
-          : '';
+      : hud.tier === 'taunt'
+        ? 'is-taunt'
+        : hud.tier === 'shout'
+          ? 'is-shout'
+          : hud.tier === 'talk'
+            ? 'is-talk'
+            : '';
+
+  const moodLabel = getHudMoodLabel(hud.tier, hud.escalationLevel);
+
+  const displayedBubbleText = comicBubbleText ?? hud.tauntBubbleText;
+  const isTauntBubble = Boolean(
+    displayedBubbleText &&
+      (hud.tier === 'taunt' ||
+        (hud.tauntBubbleText !== null &&
+          displayedBubbleText === hud.tauntBubbleText)),
+  );
 
   return (
     <div
@@ -385,10 +436,14 @@ export function DecibelZooApp() {
         onComicBubbleChange={handleComicBubbleChange}
       />
 
-      {/* Comic Speech Bubble Floating Near Animal on Easter Egg Trigger */}
-      {comicBubbleText && (
-        <div className="zoo-comic-bubble" role="status" aria-live="polite">
-          {comicBubbleText}
+      {/* Comic Speech Bubble Floating Near Animal (Easter Egg or Smug Taunt) */}
+      {displayedBubbleText && (
+        <div
+          className={`zoo-comic-bubble ${isTauntBubble ? 'is-taunt' : ''}`}
+          role="status"
+          aria-live="polite"
+        >
+          {displayedBubbleText}
         </div>
       )}
 
@@ -401,7 +456,7 @@ export function DecibelZooApp() {
 
       {/* Flat Bright Cartoon HUD Overlay */}
       <div className="zoo-hud-layer" aria-label="分贝疯狂动物园界面">
-        {/* Top Row: Back+Decibel+Eggs | Burst Gauge | Phone Mic + Test Shout */}
+        {/* Top Row: Back+Decibel+Eggs | Burst Gauge | Phone Mic + Progressive Test Button */}
         <div className="zoo-hud-top">
           {/* Top-Left: Chunky White Back Pill + Jelly Decibel Meter + Easter Egg Badge */}
           <div className="zoo-hud-top-left">
@@ -427,9 +482,11 @@ export function DecibelZooApp() {
                     color:
                       hud.tier === 'burst'
                         ? '#FF6B35'
-                        : hud.tier === 'shout'
-                          ? '#D97706'
-                          : '#3A2313',
+                        : hud.tier === 'taunt'
+                          ? '#7E22CE'
+                          : hud.tier === 'shout'
+                            ? '#D97706'
+                            : '#3A2313',
                   }}
                 >
                   {hud.db.toFixed(1)}
@@ -437,9 +494,7 @@ export function DecibelZooApp() {
                 <span className="zoo-meter-unit">dB</span>
               </div>
               <div className="zoo-meter-meta">
-                <span className="zoo-meter-tier">
-                  {TIER_MOOD_LABELS[hud.tier]}
-                </span>
+                <span className="zoo-meter-tier">{moodLabel}</span>
                 <span className="zoo-meter-peak">
                   最高 {hud.peakDb.toFixed(1)} dB ·{' '}
                   {SOURCE_SHORT_LABELS[hud.source]}
@@ -460,7 +515,10 @@ export function DecibelZooApp() {
           <div className="zoo-hud-top-center">
             <div className="zoo-energy-bar">
               <div className="zoo-energy-header">
-                <span>{activeAnimal.emoji} 解压暴走能量槽</span>
+                <span>
+                  {activeAnimal.emoji} {activeAnimal.name} ·{' '}
+                  {activeAnimal.sensitivityTag}
+                </span>
                 <span className="zoo-energy-pct">
                   {hud.isBursting
                     ? `${Math.max(0.1, hud.burstRemainingSec).toFixed(1)}s`
@@ -482,7 +540,7 @@ export function DecibelZooApp() {
             )}
           </div>
 
-          {/* Top-Right: Phone Wireless Mic Capsule + Test Shout Button */}
+          {/* Top-Right: Phone Wireless Mic Capsule + Progressive Taunt/Shout Test Button */}
           <div className="zoo-hud-top-right">
             <button
               type="button"
@@ -497,12 +555,12 @@ export function DecibelZooApp() {
             <button
               type="button"
               className="zoo-pill zoo-pill-orange"
-              onPointerDown={handleShoutDown}
-              onPointerUp={handleShoutUp}
-              onPointerLeave={handleShoutUp}
-              onPointerCancel={handleShoutUp}
+              onPointerDown={handleTestVocalDown}
+              onPointerUp={handleTestVocalUp}
+              onPointerLeave={handleTestVocalCancel}
+              onPointerCancel={handleTestVocalCancel}
             >
-              🔥 试吼暴走
+              🔥 轻点挑衅 / 按住逐级吼
             </button>
           </div>
         </div>
@@ -536,14 +594,19 @@ export function DecibelZooApp() {
                   className={`zoo-animal-btn ${selected ? 'active' : ''}`}
                   onClick={() => setAnimalId(animal.id)}
                 >
-                  <span>{animal.emoji}</span>
-                  <span>{animal.name}</span>
+                  <span className="zoo-animal-main">
+                    <span>{animal.emoji}</span>
+                    <span>{animal.name}</span>
+                  </span>
+                  <span className="zoo-animal-trait">
+                    {animal.sensitivityTag} · {animal.wakeDb}dB+
+                  </span>
                 </button>
               );
             })}
           </div>
           <p className="zoo-dock-hint">
-            对着手机大吼 · 或试试在动物身上自由互动解锁 8 个隐藏彩蛋
+            小声会被动物挑衅哦 · 越用力吼越疯癫 · 多指互动解锁 8 个隐藏彩蛋
           </p>
         </div>
       </div>

@@ -5,7 +5,87 @@ export type AnimalId =
   | 'elephant'
   | 'monkey';
 
-export type ExpressionTier = 'calm' | 'talk' | 'shout' | 'burst';
+export type ExpressionTier = 'calm' | 'taunt' | 'talk' | 'shout' | 'burst';
+
+export type EscalationLevel = 0 | 1 | 2 | 3 | 4;
+
+export interface AnimalVocalProfile {
+  wakeDb: number;
+  burstDb: number;
+  exponent: number;
+  stiffness: number;
+  damping: number;
+  sensitivityTag: string;
+  tauntPhrases: readonly string[];
+}
+
+export const ANIMAL_VOCAL_PROFILES: Record<AnimalId, AnimalVocalProfile> = {
+  rabbit: {
+    wakeDb: 55,
+    burstDb: 78,
+    exponent: 1.25,
+    stiffness: 175,
+    damping: 6.8,
+    sensitivityTag: '敏感受惊',
+    tauntPhrases: [
+      '没吃饭吗？耳朵尖都吹不动~',
+      '再大声点嘛，人家没听见~',
+      '蚊子哼哼？耳朵懒得竖~',
+    ],
+  },
+  monkey: {
+    wakeDb: 58,
+    burstDb: 80,
+    exponent: 1.35,
+    stiffness: 155,
+    damping: 7.0,
+    sensitivityTag: '皮猴招欠',
+    tauntPhrases: [
+      '大点声！我大耳朵都听不见~',
+      '就这音量？略略略~',
+      '再加把劲，我都没感觉呢~',
+    ],
+  },
+  giraffe: {
+    wakeDb: 61,
+    burstDb: 82,
+    exponent: 1.45,
+    stiffness: 135,
+    damping: 7.2,
+    sensitivityTag: '慢热傲娇',
+    tauntPhrases: [
+      '我站太高啦，听不见蚊子叫~',
+      '用力喊呀，脖子纹丝不动~',
+      '这么小声，先嚼口草等你~',
+    ],
+  },
+  marmot: {
+    wakeDb: 63,
+    burstDb: 83,
+    exponent: 1.6,
+    stiffness: 148,
+    damping: 6.9,
+    sensitivityTag: '蓄力反差',
+    tauntPhrases: [
+      '就这？蚊子哼哼呢？掏掏耳朵~',
+      '才这点分贝？根本不想张嘴~',
+      '吼大点声呀，本鼠还没睡醒~',
+    ],
+  },
+  elephant: {
+    wakeDb: 66,
+    burstDb: 86,
+    exponent: 1.7,
+    stiffness: 112,
+    damping: 8.0,
+    sensitivityTag: '吨位定力王',
+    tauntPhrases: [
+      '太小声啦！挠痒痒都不够格~',
+      '不行不行，再用力吼一嗓子!',
+      '吨位在这里，风都吹不动~',
+    ],
+  },
+};
 
 export interface AnimalMeta {
   id: AnimalId;
@@ -15,6 +95,8 @@ export interface AnimalMeta {
   emoji: string;
   accentColor: string;
   cardBg: string;
+  sensitivityTag: string;
+  wakeDb: number;
 }
 
 export const ANIMAL_LIST: readonly AnimalMeta[] = [
@@ -26,6 +108,8 @@ export const ANIMAL_LIST: readonly AnimalMeta[] = [
     emoji: '🦫',
     accentColor: '#C68B59',
     cardBg: '#F9EBD9',
+    sensitivityTag: ANIMAL_VOCAL_PROFILES.marmot.sensitivityTag,
+    wakeDb: ANIMAL_VOCAL_PROFILES.marmot.wakeDb,
   },
   {
     id: 'giraffe',
@@ -35,6 +119,8 @@ export const ANIMAL_LIST: readonly AnimalMeta[] = [
     emoji: '🦒',
     accentColor: '#F7C331',
     cardBg: '#FFF4C7',
+    sensitivityTag: ANIMAL_VOCAL_PROFILES.giraffe.sensitivityTag,
+    wakeDb: ANIMAL_VOCAL_PROFILES.giraffe.wakeDb,
   },
   {
     id: 'rabbit',
@@ -44,6 +130,8 @@ export const ANIMAL_LIST: readonly AnimalMeta[] = [
     emoji: '🐰',
     accentColor: '#FF9EB5',
     cardBg: '#FFE8EE',
+    sensitivityTag: ANIMAL_VOCAL_PROFILES.rabbit.sensitivityTag,
+    wakeDb: ANIMAL_VOCAL_PROFILES.rabbit.wakeDb,
   },
   {
     id: 'elephant',
@@ -53,6 +141,8 @@ export const ANIMAL_LIST: readonly AnimalMeta[] = [
     emoji: '🐘',
     accentColor: '#94A3B8',
     cardBg: '#E9F2FA',
+    sensitivityTag: ANIMAL_VOCAL_PROFILES.elephant.sensitivityTag,
+    wakeDb: ANIMAL_VOCAL_PROFILES.elephant.wakeDb,
   },
   {
     id: 'monkey',
@@ -62,6 +152,8 @@ export const ANIMAL_LIST: readonly AnimalMeta[] = [
     emoji: '🐵',
     accentColor: '#D97736',
     cardBg: '#FDECD8',
+    sensitivityTag: ANIMAL_VOCAL_PROFILES.monkey.sensitivityTag,
+    wakeDb: ANIMAL_VOCAL_PROFILES.monkey.wakeDb,
   },
 ] as const;
 
@@ -156,5 +248,8 @@ export interface ZooSpringFrame {
   burstRemainingSec: number;
   tier: ExpressionTier;
   touchBoost: number;
+  tauntIntensity: number;
+  escalationLevel: EscalationLevel;
+  tauntBubbleText: string | null;
   egg?: AnimalEasterEggFrame;
 }

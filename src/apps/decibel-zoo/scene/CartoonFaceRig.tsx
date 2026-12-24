@@ -13,6 +13,10 @@ export type EasterEggId =
   | 'three-finger-disco'
   | 'pat-sleep-bubble';
 
+export type ExpressionTier = 'calm' | 'taunt' | 'talk' | 'shout' | 'burst';
+
+export type EscalationLevel = 0 | 1 | 2 | 3 | 4;
+
 export interface AnimalEasterEggFrame {
   activeEgg: EasterEggId | null;
   eggProgress: number;
@@ -31,7 +35,10 @@ export interface FaceRigFrameSnapshot {
   jitter: number;
   burstCharge: number;
   isBursting: boolean;
-  tier: 'calm' | 'talk' | 'shout' | 'burst';
+  tier: ExpressionTier;
+  tauntIntensity?: number;
+  escalationLevel?: EscalationLevel;
+  tauntBubbleText?: string | null;
   egg?: AnimalEasterEggFrame;
 }
 
@@ -113,6 +120,37 @@ function createOmegaSmileShape(width: number, thickness: number): THREE.Shape {
   shape.quadraticCurveTo(q, -dip, h, 0.02);
   shape.quadraticCurveTo(q, -dip - thickness, 0, -thickness * 0.72);
   shape.quadraticCurveTo(-q, -dip - thickness, -h, 0.02);
+  shape.closePath();
+  return shape;
+}
+
+function createSmirkShape(width: number, thickness: number): THREE.Shape {
+  // Crooked smug taunt smirk rising cheekily on the right
+  const shape = new THREE.Shape();
+  const hw = width * 0.5;
+  shape.moveTo(-hw, -0.03);
+  shape.quadraticCurveTo(0, -0.09, hw, 0.09);
+  shape.quadraticCurveTo(0, -0.09 - thickness, -hw, -0.03 - thickness * 0.85);
+  shape.closePath();
+  return shape;
+}
+
+function createHalfEyelidShape(radius: number): THREE.Shape {
+  // Upper semi-circle lid covering top ~46% of eyeball for deadpan smug side-eye
+  const shape = new THREE.Shape();
+  const startAngle = -0.08;
+  const endAngle = Math.PI + 0.08;
+  const steps = 20;
+  for (let i = 0; i <= steps; i += 1) {
+    const a = startAngle + (i / steps) * (endAngle - startAngle);
+    const x = Math.cos(a) * radius;
+    const y = Math.sin(a) * radius;
+    if (i === 0) {
+      shape.moveTo(x, y);
+    } else {
+      shape.lineTo(x, y);
+    }
+  }
   shape.closePath();
   return shape;
 }
@@ -228,6 +266,22 @@ function createAngerCornerShape(size: number, thickness: number): THREE.Shape {
   return shape;
 }
 
+function resolveEscalationLevel(snap: FaceRigFrameSnapshot): EscalationLevel {
+  if (snap.isBursting || snap.tier === 'burst') {
+    return 4;
+  }
+  if (snap.escalationLevel !== undefined) {
+    return snap.escalationLevel;
+  }
+  if (snap.tier === 'shout') {
+    return snap.stretch >= 0.65 ? 3 : 2;
+  }
+  if (snap.tier === 'talk') {
+    return 1;
+  }
+  return 0;
+}
+
 export function CartoonFaceRig({
   frameRef,
   position = [0, 0, 0.32],
@@ -262,6 +316,13 @@ export function CartoonFaceRig({
   const rightChevronRef = useRef<THREE.Mesh>(null);
   const leftSleepRef = useRef<THREE.Mesh>(null);
   const rightSleepRef = useRef<THREE.Mesh>(null);
+
+  // Smug Taunt half-lidded eyes & asymmetric cocked eyebrows
+  const leftTauntLidRef = useRef<THREE.Group>(null);
+  const rightTauntLidRef = useRef<THREE.Group>(null);
+  const leftTauntBrowRef = useRef<THREE.Mesh>(null);
+  const rightTauntBrowRef = useRef<THREE.Mesh>(null);
+  const tauntSmirkRef = useRef<THREE.Mesh>(null);
 
   const leftCheekRef = useRef<THREE.Mesh>(null);
   const rightCheekRef = useRef<THREE.Mesh>(null);
@@ -336,6 +397,10 @@ export function CartoonFaceRig({
     const circleUnit = new THREE.CircleGeometry(1, 28);
     const smile = new THREE.ShapeGeometry(createSmileShape(0.36, 0.056), 14);
     const omegaSmile = new THREE.ShapeGeometry(createOmegaSmileShape(0.4, 0.052), 14);
+    const tauntSmirk = new THREE.ShapeGeometry(createSmirkShape(0.38, 0.05), 14);
+    const halfLid = new THREE.ShapeGeometry(createHalfEyelidShape(0.185), 16);
+    const lidRim = new THREE.ShapeGeometry(createRoundedPillShape(0.37, 0.044), 6);
+    const eyebrow = new THREE.ShapeGeometry(createRoundedPillShape(0.28, 0.052), 6);
     const outerStar = new THREE.ShapeGeometry(createStarShape(0.21, 0.095, 5));
     const innerStar = new THREE.ShapeGeometry(createStarShape(0.105, 0.05, 5));
     const spiral = new THREE.ShapeGeometry(createSpiralArcShape(0.036, 0.17, 1.8));
@@ -354,6 +419,10 @@ export function CartoonFaceRig({
       circleUnit,
       smile,
       omegaSmile,
+      tauntSmirk,
+      halfLid,
+      lidRim,
+      eyebrow,
       outerStar,
       innerStar,
       spiral,
@@ -375,6 +444,10 @@ export function CartoonFaceRig({
       geometries.circleUnit.dispose();
       geometries.smile.dispose();
       geometries.omegaSmile.dispose();
+      geometries.tauntSmirk.dispose();
+      geometries.halfLid.dispose();
+      geometries.lidRim.dispose();
+      geometries.eyebrow.dispose();
       geometries.outerStar.dispose();
       geometries.innerStar.dispose();
       geometries.spiral.dispose();
@@ -407,7 +480,13 @@ export function CartoonFaceRig({
     const activeEgg = egg?.activeEgg ?? null;
     const eggPhase = egg?.eggPhase ?? 'idle';
 
-    const tier = snap.isBursting ? 'burst' : snap.tier;
+    const level = resolveEscalationLevel(snap);
+    const tauntIntensity = snap.tauntIntensity ?? 0;
+    const isTaunt =
+      !activeEgg &&
+      level === 0 &&
+      (snap.tier === 'taunt' || tauntIntensity > 0.12);
+
     const stretch = Math.max(0, Math.min(1.5, snap.stretch));
     const jitter = Math.max(0, Math.min(2, snap.jitter));
 
@@ -422,7 +501,7 @@ export function CartoonFaceRig({
     const isPinch = activeEgg === 'pinch-squash';
 
     // Natural calm blinking state machine
-    const canBlink = tier === 'calm' && !activeEgg;
+    const canBlink = level === 0 && !isTaunt && !activeEgg;
     if (canBlink) {
       if (state.isBlinking) {
         state.blinkElapsed += dt;
@@ -447,80 +526,92 @@ export function CartoonFaceRig({
       ? 1 - Math.sin((state.blinkElapsed / 0.16) * Math.PI) * 0.88
       : 1;
 
-    // Smooth target blending for eyes, mouth, cheeks
+    // Crisp 4-stage escalation + Smug Taunt target blending
     const targetEyePop =
       isSleep || isTickle || isSneezeWindup || isBoopWindup
         ? 0
-        : isDizzy || isSneezeBlast
-          ? 1.25
-          : isPinch
-            ? 0.8
-            : tier === 'burst'
-              ? 1.45
-              : tier === 'shout'
-                ? 1.22
-                : tier === 'talk'
-                  ? 0.65
-                  : 0;
+        : isTaunt
+          ? 0.62
+          : isDizzy || isSneezeBlast
+            ? 1.25
+            : isPinch
+              ? 0.8
+              : level === 4
+                ? 1.45
+                : level === 3
+                  ? 1.24
+                  : level === 2
+                    ? 0.78
+                    : level === 1
+                      ? 0.24
+                      : 0;
 
-    const targetMouthOpen = isSleep
-      ? 0
-      : isDodge
-        ? 0.08
-        : isTickle
-          ? 0.96 + Math.sin(state.time * 28) * 0.15
-          : isSneezeWindup
-            ? 0.24
-            : isSneezeBlast
-              ? 1.38
-              : isDisco
-                ? 0.45 + Math.abs(Math.sin(state.time * 10)) * 0.25
-                : isPinch
-                  ? 0.42
-                  : tier === 'burst'
-                    ? 1.35
-                    : tier === 'shout'
-                      ? 1.0 + stretch * 0.3
-                      : tier === 'talk'
-                        ? 0.38 + stretch * 0.32
-                        : 0;
+    const targetMouthOpen =
+      isSleep || isTaunt
+        ? 0
+        : isDodge
+          ? 0.08
+          : isTickle
+            ? 0.96 + Math.sin(state.time * 28) * 0.15
+            : isSneezeWindup
+              ? 0.24
+              : isSneezeBlast
+                ? 1.38
+                : isDisco
+                  ? 0.45 + Math.abs(Math.sin(state.time * 10)) * 0.25
+                  : isPinch
+                    ? 0.42
+                    : level === 4
+                      ? 1.35
+                      : level === 3
+                        ? 1.05 + stretch * 0.24
+                        : level === 2
+                          ? 0.62 + stretch * 0.24
+                          : level === 1
+                            ? 0.28 + stretch * 0.24
+                            : 0;
 
     const targetCheekPuff = isSleep
       ? 0.85
-      : isTickle || isSneezeBlast
-        ? 1.32
-        : tier === 'burst'
-          ? 1.48
-          : tier === 'shout'
-            ? 1.22
-            : tier === 'talk'
-              ? 0.78
-              : showCheeksInCalm
-                ? 0.64
-                : 0;
+      : isTaunt
+        ? 0.52
+        : isTickle || isSneezeBlast
+          ? 1.32
+          : level === 4
+            ? 1.48
+            : level === 3
+              ? 1.24
+              : level === 2
+                ? 1.02
+                : level === 1
+                  ? 0.76
+                  : showCheeksInCalm
+                    ? 0.64
+                    : 0;
 
     const lerpRate = Math.min(1, dt * 16);
     state.eyePop += (targetEyePop - state.eyePop) * lerpRate;
     state.mouthOpen += (targetMouthOpen - state.mouthOpen) * lerpRate;
     state.cheekPuff += (targetCheekPuff - state.cheekPuff) * lerpRate;
 
-    // Whole face micro-tremble on shout / burst / sneeze / tickle
+    // Whole face micro-tremble strictly gated by escalation level / eggs
     if (rootRef.current) {
-      const shakeMag =
-        isSneezeWindup
-          ? 0.032
-          : isTickle
-            ? 0.03
-            : tier === 'burst' || isSneezeBlast
-              ? 0.048 + jitter * 0.034
-              : tier === 'shout'
-                ? 0.022 + jitter * 0.024
+      const shakeMag = isSneezeWindup
+        ? 0.032
+        : isTickle
+          ? 0.03
+          : level === 4 || isSneezeBlast
+            ? 0.048 + jitter * 0.034
+            : level === 3
+              ? 0.024 + jitter * 0.024
+              : level === 2
+                ? 0.008 + jitter * 0.01
                 : 0;
       const sx = Math.sin(state.time * 58) * shakeMag;
       const sy = Math.cos(state.time * 67) * shakeMag;
       rootRef.current.position.set(position[0] + sx, position[1] + sy, position[2]);
       const facePulse =
-        tier === 'burst'
+        level === 4
           ? 1 + Math.sin(state.time * 28) * 0.055
           : isDisco
             ? 1 + Math.sin(state.time * 14) * 0.04
@@ -529,15 +620,23 @@ export function CartoonFaceRig({
     }
 
     // Eye rendering modes
-    const isBurstEyes = tier === 'burst' && !isTickle && !isSleep && !isDizzy && !isDodge;
-    const isShoutEyes = (tier === 'shout' || isSneezeBlast) && !isTickle && !isSleep && !isDizzy && !isDodge;
+    const isBurstEyes = level === 4 && !isTickle && !isSleep && !isDizzy && !isDodge;
+    const isHeavyShoutEyes =
+      (level === 3 || isSneezeBlast) && !isTickle && !isSleep && !isDizzy && !isDodge;
+    const isMedShoutEyes = level === 2 && !isTickle && !isSleep && !isDizzy && !isDodge;
     const showLeftChevron = isTickle || isDodge || isSneezeWindup || isBoopWindup;
     const showRightChevron = isTickle || isSneezeWindup || isBoopWindup;
     const showSleepEyes = isSleep;
     const showDizzySpirals = isDizzy;
 
-    const showLeftSclera = !showLeftChevron && !showSleepEyes && (showDizzySpirals || state.eyePop > 0.08);
-    const showRightSclera = !showRightChevron && !showSleepEyes && (showDizzySpirals || state.eyePop > 0.08);
+    const showLeftSclera =
+      !showLeftChevron &&
+      !showSleepEyes &&
+      (isTaunt || showDizzySpirals || state.eyePop > 0.08);
+    const showRightSclera =
+      !showRightChevron &&
+      !showSleepEyes &&
+      (isTaunt || showDizzySpirals || state.eyePop > 0.08);
 
     const leftEye = leftEyeGroupRef.current;
     const rightEye = rightEyeGroupRef.current;
@@ -546,13 +645,22 @@ export function CartoonFaceRig({
         ? 1.24
         : isBurstEyes
           ? 1.42 + Math.sin(state.time * 34) * 0.09
-          : isShoutEyes
+          : isHeavyShoutEyes
             ? 1.28 + Math.sin(state.time * 42) * 0.08
-            : tier === 'talk' || isPinch
-              ? 1.08
-              : 1.0;
+            : isMedShoutEyes
+              ? 1.12
+              : level === 1
+                ? 1.05
+                : isTaunt
+                  ? 1.06
+                  : 1.0;
 
-      const eyeJitter = isShoutEyes || isBurstEyes || isSneezeWindup ? 0.02 + jitter * 0.018 : 0;
+      const eyeJitter =
+        isHeavyShoutEyes || isBurstEyes || isSneezeWindup
+          ? 0.02 + jitter * 0.018
+          : isMedShoutEyes
+            ? 0.006
+            : 0;
       leftEye.position.set(
         -eyeSpread + Math.sin(state.time * 61) * eyeJitter,
         eyeY + Math.cos(state.time * 53) * eyeJitter,
@@ -564,9 +672,9 @@ export function CartoonFaceRig({
         0,
       );
 
-      // Unhinged asymmetric eyeball bulge on shout/burst!
-      const asymL = isShoutEyes || isBurstEyes ? 1.16 : 1.0;
-      const asymR = isShoutEyes || isBurstEyes ? 0.92 : 1.0;
+      // Unhinged asymmetric eyeball bulge strictly on Lv.3 / Lv.4!
+      const asymL = isHeavyShoutEyes || isBurstEyes ? 1.16 : 1.0;
+      const asymR = isHeavyShoutEyes || isBurstEyes ? 0.92 : 1.0;
       leftEye.scale.set(bulgeScale * asymL, bulgeScale * asymL * blinkSquash, 1);
       rightEye.scale.set(bulgeScale * asymR, bulgeScale * asymR * blinkSquash, 1);
     }
@@ -574,12 +682,12 @@ export function CartoonFaceRig({
     if (leftScleraRef.current && rightScleraRef.current) {
       leftScleraRef.current.visible = showLeftSclera;
       rightScleraRef.current.visible = showRightSclera;
-      const scleraRadius = 0.095 + state.eyePop * 0.105;
-      leftScleraRef.current.scale.set(scleraRadius, scleraRadius * 1.08, 1);
-      rightScleraRef.current.scale.set(scleraRadius, scleraRadius * 1.08, 1);
+      const scleraRadius = isTaunt ? 0.165 : 0.095 + state.eyePop * 0.105;
+      leftScleraRef.current.scale.set(scleraRadius, scleraRadius * 1.06, 1);
+      rightScleraRef.current.scale.set(scleraRadius, scleraRadius * 1.06, 1);
     }
 
-    // Kawaii 1.45x calm sparkle eyes -> shrinking cross-eyed vibrating pupils on shout
+    // Pupils: kawaii 1.45x in calm -> smug side-eye in taunt -> curious widened in Lv.1 -> wide sclera Lv.2 -> cross-eyed Lv.3
     const showLeftPupil = !showLeftChevron && !showSleepEyes && !showDizzySpirals && !isBurstEyes;
     const showRightPupil = !showRightChevron && !showSleepEyes && !showDizzySpirals && !isBurstEyes;
 
@@ -587,35 +695,71 @@ export function CartoonFaceRig({
       leftPupilGroupRef.current.visible = showLeftPupil;
       rightPupilGroupRef.current.visible = showRightPupil;
 
-      // 1.45x bigger adorable eyes in calm!
-      const pupilScale = isShoutEyes
+      const pupilScale = isHeavyShoutEyes
         ? 0.56
-        : tier === 'talk' || isPinch
-          ? 0.92
-          : 1.45;
+        : isTaunt
+          ? 0.88
+          : isMedShoutEyes || isPinch
+            ? 0.92
+            : level === 1
+              ? 1.24
+              : 1.45;
 
-      const dartX = isShoutEyes
-        ? Math.sin(state.time * 49) * 0.046
-        : isDodge
-          ? 0.032
-          : tier === 'talk'
-            ? Math.sin(state.time * 7.5) * 0.022
+      if (isTaunt) {
+        // Smug sideways glancing deadpan pupils!
+        const sideGlance = 0.052 + Math.sin(state.time * 2.2) * 0.015;
+        leftPupilGroupRef.current.position.set(sideGlance, -0.022, 0.025);
+        rightPupilGroupRef.current.position.set(sideGlance, -0.022, 0.025);
+      } else {
+        const dartX = isHeavyShoutEyes
+          ? Math.sin(state.time * 49) * 0.046
+          : isDodge
+            ? 0.032
+            : isMedShoutEyes
+              ? Math.sin(state.time * 9) * 0.022
+              : 0;
+        const dartY = isHeavyShoutEyes
+          ? Math.cos(state.time * 53) * 0.04
+          : isMedShoutEyes
+            ? Math.abs(Math.sin(state.time * 7)) * 0.016
             : 0;
-      const dartY = isShoutEyes
-        ? Math.cos(state.time * 53) * 0.04
-        : tier === 'talk'
-          ? Math.abs(Math.sin(state.time * 6)) * 0.015
-          : 0;
+        const goofyOffset = isHeavyShoutEyes ? 0.036 : 0;
+        leftPupilGroupRef.current.position.set(dartX + goofyOffset, dartY + goofyOffset * 0.55, 0.025);
+        rightPupilGroupRef.current.position.set(
+          -dartX - goofyOffset * 0.8,
+          -dartY - goofyOffset * 0.25,
+          0.025,
+        );
+      }
 
-      // Cross-eyed / goofy divergent offset during shout
-      const goofyOffset = isShoutEyes ? 0.036 : 0;
-      leftPupilGroupRef.current.position.set(dartX + goofyOffset, dartY + goofyOffset * 0.55, 0.025);
-      rightPupilGroupRef.current.position.set(-dartX - goofyOffset * 0.8, -dartY - goofyOffset * 0.25, 0.025);
       leftPupilGroupRef.current.scale.setScalar(pupilScale);
       rightPupilGroupRef.current.scale.setScalar(pupilScale);
     }
 
-    // Burst spinning golden stars
+    // Half-drooped smug upper eyelids + asymmetric cocked eyebrows ('🤨/😒') during taunt!
+    if (leftTauntLidRef.current && rightTauntLidRef.current) {
+      leftTauntLidRef.current.visible = isTaunt;
+      rightTauntLidRef.current.visible = isTaunt;
+      if (isTaunt) {
+        const lidDrop = 0.008 + Math.sin(state.time * 3.4) * 0.008;
+        leftTauntLidRef.current.position.set(0, lidDrop, 0.042);
+        rightTauntLidRef.current.position.set(0, lidDrop - 0.012, 0.042);
+      }
+    }
+    if (leftTauntBrowRef.current && rightTauntBrowRef.current) {
+      leftTauntBrowRef.current.visible = isTaunt;
+      rightTauntBrowRef.current.visible = isTaunt;
+      if (isTaunt) {
+        // Left brow arched super high skeptically, right brow flat & unimpressed!
+        const archPulse = Math.sin(state.time * 5.2) * 0.025;
+        leftTauntBrowRef.current.position.set(-eyeSpread, eyeY + 0.25 + archPulse, 0.055);
+        leftTauntBrowRef.current.rotation.z = 0.34 + archPulse * 1.4;
+        rightTauntBrowRef.current.position.set(eyeSpread, eyeY + 0.165, 0.055);
+        rightTauntBrowRef.current.rotation.z = -0.1;
+      }
+    }
+
+    // Burst spinning golden stars (Lv.4)
     if (leftStarGroupRef.current && rightStarGroupRef.current) {
       leftStarGroupRef.current.visible = isBurstEyes;
       rightStarGroupRef.current.visible = isBurstEyes;
@@ -639,7 +783,7 @@ export function CartoonFaceRig({
       }
     }
 
-    // Chevron '> <' eyes (tickle, dodge wink, sneeze windup, boop squish)
+    // Chevron '> <' eyes
     if (leftChevronRef.current && rightChevronRef.current) {
       leftChevronRef.current.visible = showLeftChevron;
       rightChevronRef.current.visible = showRightChevron;
@@ -662,78 +806,95 @@ export function CartoonFaceRig({
       const puffW =
         0.125 *
         state.cheekPuff *
-        (1 + Math.sin(state.time * 24) * (tier === 'shout' || tier === 'burst' || isTickle ? 0.1 : 0));
+        (1 + Math.sin(state.time * 24) * (level >= 3 || isTickle ? 0.1 : 0));
       const puffH = 0.088 * state.cheekPuff;
       leftCheekRef.current.scale.set(puffW, puffH, 1);
       rightCheekRef.current.scale.set(puffW, puffH, 1);
     }
 
-    // Mouth: calm smile/omega -> open oval -> jaw-dropping screaming O-mouth
-    const isCalmMouth = state.mouthOpen < 0.14;
+    // Mouth: calm smile/omega -> smug crooked smirk + wiggling tongue (taunt) -> Lv.1 small 'o' -> Lv.2 medium -> Lv.3/4 giant scream
+    const isCalmMouth = !isTaunt && state.mouthOpen < 0.14;
     if (calmSmileRef.current) {
       calmSmileRef.current.visible = isCalmMouth;
       const gentleSmile = 1 + Math.sin(state.time * 2.5) * 0.04;
       calmSmileRef.current.scale.set(gentleSmile, gentleSmile, 1);
     }
 
-    // Cheeky side sticking-out tongue during dodge-poke!
+    if (tauntSmirkRef.current) {
+      tauntSmirkRef.current.visible = isTaunt;
+      if (isTaunt) {
+        tauntSmirkRef.current.rotation.z = Math.sin(state.time * 4.2) * 0.05;
+      }
+    }
+
+    // Playful sticking-out pink tongue during BOTH dodge-poke AND smug taunt ('😛 略略略')!
     if (cheekyTongueRef.current) {
-      cheekyTongueRef.current.visible = isDodge;
-      if (isDodge) {
-        cheekyTongueRef.current.rotation.z = -0.35 + Math.sin(state.time * 18) * 0.16;
+      const showTongue = isDodge || isTaunt;
+      cheekyTongueRef.current.visible = showTongue;
+      if (showTongue) {
+        const wagFreq = isTaunt ? 16 : 18;
+        const wagAmp = isTaunt ? 0.28 : 0.16;
+        cheekyTongueRef.current.position.set(
+          isTaunt ? 0.08 : 0.12,
+          mouthY - 0.05,
+          0.032,
+        );
+        cheekyTongueRef.current.rotation.z = -0.26 + Math.sin(state.time * wagFreq) * wagAmp;
       }
     }
 
     if (openMouthGroupRef.current) {
-      openMouthGroupRef.current.visible = !isCalmMouth;
-      if (!isCalmMouth) {
+      openMouthGroupRef.current.visible = !isCalmMouth && !isTaunt;
+      if (!isCalmMouth && !isTaunt) {
         const wobble =
-          tier === 'burst' || tier === 'shout' || isSneezeBlast
+          level >= 3 || isSneezeBlast
             ? 1 + Math.sin(state.time * 38) * 0.1
-            : 1 + Math.sin(state.time * 16) * 0.04;
-        const openX = (0.12 + state.mouthOpen * 0.16) * mouthScaleMultiplier * wobble;
-        const openY = (0.11 + state.mouthOpen * 0.24) * mouthScaleMultiplier * (2 - wobble);
+            : level === 2
+              ? 1 + Math.sin(state.time * 18) * 0.05
+              : 1 + Math.sin(state.time * 12) * 0.03;
+        // Scale open mouth cleanly by escalation level (small cute 'o' at Lv.1, medium at Lv.2, huge at Lv.3/4)
+        const mult = level === 1 ? Math.min(1.05, mouthScaleMultiplier) : mouthScaleMultiplier;
+        const openX = (0.095 + state.mouthOpen * 0.16) * mult * wobble;
+        const openY = (0.09 + state.mouthOpen * 0.23) * mult * (2 - wobble);
         openMouthGroupRef.current.scale.set(openX, openY, 1);
       }
     }
 
     if (tongueRef.current) {
-      tongueRef.current.visible = state.mouthOpen > 0.34;
+      tongueRef.current.visible = state.mouthOpen > 0.42;
       const tongueWag =
-        tier === 'burst' || tier === 'shout' || isSneezeBlast
-          ? Math.sin(state.time * 34) * 0.15
-          : 0;
+        level >= 3 || isSneezeBlast ? Math.sin(state.time * 34) * 0.15 : 0;
       tongueRef.current.position.set(tongueWag, -0.44, 0.02);
     }
 
     if (toothRef.current) {
-      toothRef.current.visible = !showBuckTeeth && (tier === 'shout' || tier === 'burst' || isSneezeBlast);
+      toothRef.current.visible = !showBuckTeeth && (level >= 3 || isSneezeBlast);
     }
 
     if (buckTeethGroupRef.current) {
       buckTeethGroupRef.current.visible =
-        showBuckTeeth && (isCalmMouth || tier === 'shout' || tier === 'burst' || isSneezeBlast);
-      if (showBuckTeeth) {
+        showBuckTeeth && !isTaunt && (isCalmMouth || level >= 1 || isSneezeBlast);
+      if (showBuckTeeth && !isTaunt) {
         if (isCalmMouth) {
           buckTeethGroupRef.current.position.set(0, mouthY - 0.03, 0.015);
           buckTeethGroupRef.current.scale.setScalar(1.0);
         } else {
-          // Vibrating giant buck teeth hanging at top edge of wide screaming mouth!
-          const topY = mouthY - 0.03 + (0.11 + state.mouthOpen * 0.24) * mouthScaleMultiplier * 0.62;
+          const mult = level === 1 ? Math.min(1.05, mouthScaleMultiplier) : mouthScaleMultiplier;
+          const topY = mouthY - 0.03 + (0.09 + state.mouthOpen * 0.23) * mult * 0.62;
           buckTeethGroupRef.current.position.set(
-            Math.sin(state.time * 52) * 0.012,
+            Math.sin(state.time * 52) * (level >= 2 ? 0.012 : 0.005),
             topY,
             0.045,
           );
-          const teethScale = 1.05 + state.mouthOpen * 0.45;
+          const teethScale = 0.96 + state.mouthOpen * 0.42;
           buckTeethGroupRef.current.scale.setScalar(teethScale);
         }
       }
     }
 
-    // Pulsing red cartoon anger vein '💢' during shout / burst!
+    // Pulsing red cartoon anger vein '💢' STRICTLY on Lv.3 / Lv.4 (NEVER on Lv.1 or Lv.2!)
     if (angerVeinRef.current) {
-      const showAnger = (tier === 'shout' || tier === 'burst') && !isSleep && !isTickle && !isDisco;
+      const showAnger = level >= 3 && !isSleep && !isTickle && !isDisco;
       angerVeinRef.current.visible = showAnger;
       if (showAnger) {
         const pulse = 0.88 + Math.sin(state.time * 24) * 0.24;
@@ -783,9 +944,9 @@ export function CartoonFaceRig({
       }
     }
 
-    // Flying cartoon sweat / saliva droplets during shout, burst, and sneeze blast!
+    // Flying cartoon sweat / saliva droplets STRICTLY on Lv.3 / Lv.4 / sneeze blast (NEVER Lv.1/Lv.2!)
     state.dropletCooldown -= dt;
-    const emitDroplets = tier === 'shout' || tier === 'burst' || isSneezeBlast;
+    const emitDroplets = level >= 3 || isSneezeBlast;
     if (emitDroplets && state.dropletCooldown <= 0) {
       for (let i = 0; i < DROPLET_COUNT; i += 1) {
         const d = state.droplets[i];
@@ -804,7 +965,7 @@ export function CartoonFaceRig({
           break;
         }
       }
-      state.dropletCooldown = tier === 'burst' || isSneezeBlast ? 0.075 : 0.14;
+      state.dropletCooldown = level === 4 || isSneezeBlast ? 0.075 : 0.14;
     }
 
     for (let i = 0; i < DROPLET_COUNT; i += 1) {
@@ -903,6 +1064,15 @@ export function CartoonFaceRig({
             <meshBasicMaterial color="#FFFFFF" toneMapped={false} />
           </mesh>
         </group>
+        {/* Half-drooped smug upper eyelid (taunt!) */}
+        <group ref={leftTauntLidRef} position={[0, 0.01, 0.042]} visible={false}>
+          <mesh geometry={geometries.halfLid}>
+            <meshBasicMaterial color="#C9A88C" toneMapped={false} />
+          </mesh>
+          <mesh geometry={geometries.lidRim} position={[0, -0.008, 0.006]}>
+            <meshBasicMaterial color={eyeColor} toneMapped={false} />
+          </mesh>
+        </group>
         {/* Burst spinning star */}
         <group ref={leftStarGroupRef} position={[0, 0, 0.03]} visible={false}>
           <mesh geometry={geometries.spiral} position={[0, 0, -0.005]}>
@@ -946,6 +1116,15 @@ export function CartoonFaceRig({
             <meshBasicMaterial color="#FFFFFF" toneMapped={false} />
           </mesh>
         </group>
+        {/* Half-drooped smug upper eyelid (taunt!) */}
+        <group ref={rightTauntLidRef} position={[0, 0.0, 0.042]} visible={false}>
+          <mesh geometry={geometries.halfLid}>
+            <meshBasicMaterial color="#C9A88C" toneMapped={false} />
+          </mesh>
+          <mesh geometry={geometries.lidRim} position={[0, -0.008, 0.006]}>
+            <meshBasicMaterial color={eyeColor} toneMapped={false} />
+          </mesh>
+        </group>
         {/* Burst spinning star */}
         <group ref={rightStarGroupRef} position={[0, 0, 0.03]} visible={false}>
           <mesh geometry={geometries.spiral} position={[0, 0, -0.005]}>
@@ -972,6 +1151,26 @@ export function CartoonFaceRig({
         </mesh>
       </group>
 
+      {/* Asymmetric Cocked Smug Eyebrows ('🤨/😒' during taunt!) */}
+      <mesh
+        ref={leftTauntBrowRef}
+        geometry={geometries.eyebrow}
+        position={[-eyeSpread, eyeY + 0.25, 0.055]}
+        rotation={[0, 0, 0.34]}
+        visible={false}
+      >
+        <meshBasicMaterial color={eyeColor} toneMapped={false} />
+      </mesh>
+      <mesh
+        ref={rightTauntBrowRef}
+        geometry={geometries.eyebrow}
+        position={[eyeSpread, eyeY + 0.165, 0.055]}
+        rotation={[0, 0, -0.1]}
+        visible={false}
+      >
+        <meshBasicMaterial color={eyeColor} toneMapped={false} />
+      </mesh>
+
       {/* Rosy Cheeks */}
       <mesh ref={leftCheekRef} geometry={geometries.circleUnit} position={[-cheekSpread, cheekY, 0.005]}>
         <meshBasicMaterial color={cheekColor} toneMapped={false} />
@@ -989,8 +1188,18 @@ export function CartoonFaceRig({
         <meshBasicMaterial color={eyeColor} toneMapped={false} />
       </mesh>
 
-      {/* Cheeky Side Pink Tongue (dodge-poke!) */}
-      <group ref={cheekyTongueRef} position={[0.12, mouthY - 0.04, 0.03]} visible={false}>
+      {/* Crooked Smug Taunt Smirk */}
+      <mesh
+        ref={tauntSmirkRef}
+        geometry={geometries.tauntSmirk}
+        position={[0, mouthY + 0.02, 0.026]}
+        visible={false}
+      >
+        <meshBasicMaterial color={eyeColor} toneMapped={false} />
+      </mesh>
+
+      {/* Cheeky Side Pink Tongue (dodge-poke & smug taunt!) */}
+      <group ref={cheekyTongueRef} position={[0.12, mouthY - 0.04, 0.032]} visible={false}>
         <mesh geometry={geometries.cheekyTongue}>
           <meshBasicMaterial color={tongueColor} toneMapped={false} />
         </mesh>
@@ -1030,7 +1239,7 @@ export function CartoonFaceRig({
         </mesh>
       </group>
 
-      {/* Pulsing Red Cartoon Anger Vein '💢' on Forehead (shout / burst) */}
+      {/* Pulsing Red Cartoon Anger Vein '💢' on Forehead (Lv.3 / Lv.4 only!) */}
       <group ref={angerVeinRef} position={[eyeSpread * 0.92, eyeY + 0.32, 0.075]} visible={false}>
         <mesh geometry={geometries.angerCorner} rotation={[0, 0, 0]}>
           <meshBasicMaterial color="#EF4444" toneMapped={false} />

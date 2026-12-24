@@ -13,18 +13,24 @@ describe('Decibel conversion & expression intensity tiers', () => {
     expect(rmsToDbfs(1.0)).toBeCloseTo(0, 4);
   });
 
-  it('maps RMS + cabin noise floor into monotonic 30-110 dB display scale', () => {
+  it('maps RMS + cabin noise floor with power-1.4 expansion so soft talking stays in weak/taunt range', () => {
     const silenceDb = rmsToDisplayDecibels(0, 0.015);
     const floorDb = rmsToDisplayDecibels(0.015, 0.015);
-    const speechDb = rmsToDisplayDecibels(0.08, 0.015);
-    const shoutDb = rmsToDisplayDecibels(0.5, 0.015);
+    const softTalkDb = rmsToDisplayDecibels(0.05, 0.015);
+    const raisedVoiceDb = rmsToDisplayDecibels(0.1, 0.015);
+    const loudShoutDb = rmsToDisplayDecibels(0.25, 0.015);
+    const roarDb = rmsToDisplayDecibels(0.5, 0.015);
     const maxDb = rmsToDisplayDecibels(1.0, 0.015);
 
     expect(silenceDb).toBe(30);
     expect(floorDb).toBeCloseTo(42, 0);
-    expect(speechDb).toBeGreaterThan(60);
-    expect(speechDb).toBeLessThan(80);
-    expect(shoutDb).toBeGreaterThan(95);
+    expect(softTalkDb).toBeGreaterThanOrEqual(45);
+    expect(softTalkDb).toBeLessThanOrEqual(60);
+    expect(raisedVoiceDb).toBeGreaterThanOrEqual(62);
+    expect(raisedVoiceDb).toBeLessThanOrEqual(74);
+    expect(loudShoutDb).toBeGreaterThanOrEqual(75);
+    expect(loudShoutDb).toBeLessThanOrEqual(88);
+    expect(roarDb).toBeGreaterThanOrEqual(90);
     expect(maxDb).toBe(110);
   });
 

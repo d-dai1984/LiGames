@@ -772,6 +772,19 @@
     transform 120ms ease;
 }
 
+.zoo-meter-card.is-taunt {
+  border-color: #a855f7;
+  background: #faf5ff;
+  box-shadow:
+    0 5px 0 #d8b4fe,
+    0 8px 20px rgba(168, 85, 247, 0.22);
+  animation: zooTauntWiggle 0.6s ease-in-out infinite alternate;
+}
+
+.zoo-meter-card.is-taunt .zoo-meter-tier {
+  color: #7e22ce;
+}
+
 .zoo-meter-card.is-talk {
   border-color: var(--toon-grass-light);
 }
@@ -784,6 +797,15 @@
   border-color: var(--toon-orange);
   background: #fff4eb;
   transform: scale(1.04);
+}
+
+@keyframes zooTauntWiggle {
+  from {
+    transform: rotate(-1.6deg) translateX(-1px);
+  }
+  to {
+    transform: rotate(1.6deg) translateX(1px);
+  }
 }
 
 .zoo-meter-db {
@@ -966,19 +988,21 @@
 
 .zoo-animal-btn {
   display: inline-flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  min-height: 56px;
+  gap: 3px;
+  min-height: 58px;
   min-width: 96px;
-  padding: 0 15px;
+  padding: 6px 14px;
   border: none;
-  border-radius: 999px;
+  border-radius: 26px;
   background: var(--toon-white);
   color: var(--toon-brown);
   font-family: var(--toon-font);
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 900;
+  line-height: 1.15;
   white-space: nowrap;
   flex-shrink: 0;
   box-shadow: 0 4px 0 var(--toon-white-lip);
@@ -990,6 +1014,33 @@
     transform 80ms ease,
     box-shadow 80ms ease,
     background-color 120ms ease;
+}
+
+.zoo-animal-main {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  line-height: 1.1;
+}
+
+.zoo-animal-trait {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: #fbf2d1;
+  color: #8c5327;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
+.zoo-animal-btn.active .zoo-animal-trait {
+  background: rgba(255, 255, 255, 0.24);
+  color: var(--toon-white);
 }
 
 .zoo-animal-btn:active {
@@ -1371,6 +1422,23 @@
   border-color: var(--toon-white) transparent transparent transparent;
 }
 
+.zoo-comic-bubble.is-taunt {
+  background: #fff7d6;
+  border-color: #d97706;
+  color: #78350f;
+  box-shadow:
+    0 6px 0 rgba(217, 119, 6, 0.28),
+    0 14px 26px rgba(217, 119, 6, 0.18);
+}
+
+.zoo-comic-bubble.is-taunt::before {
+  border-color: #d97706 transparent transparent transparent;
+}
+
+.zoo-comic-bubble.is-taunt::after {
+  border-color: #fff7d6 transparent transparent transparent;
+}
+
 @keyframes zooComicPop {
   from {
     opacity: 0;
@@ -1516,6 +1584,59 @@
   flex-wrap: wrap;
 }
 
+/* Phone Megaphone V3 Vocal Ladder & Taunt Feedback Banner */
+.pm-stage-banner {
+  padding: 9px 14px;
+  border-radius: 18px;
+  background: #fbf8ee;
+  border: 3px solid #ffffff;
+  color: #3a2313;
+  font-size: 13px;
+  font-weight: 900;
+  line-height: 1.3;
+  text-align: center;
+  box-shadow: 0 4px 0 #cfe8f6;
+  transition:
+    background-color 120ms ease,
+    border-color 120ms ease,
+    color 120ms ease;
+}
+
+.pm-stage-banner.is-taunt {
+  background: #fff7d6;
+  border-color: #a855f7;
+  color: #7e22ce;
+  box-shadow: 0 4px 0 #d8b4fe;
+}
+
+.pm-stage-banner.is-lv1 {
+  background: #eefad8;
+  border-color: #88c417;
+  color: #3e6b08;
+  box-shadow: 0 4px 0 #73b512;
+}
+
+.pm-stage-banner.is-lv2 {
+  background: #fff6cc;
+  border-color: #f7c331;
+  color: #8a5200;
+  box-shadow: 0 4px 0 #d69c0d;
+}
+
+.pm-stage-banner.is-lv3 {
+  background: #ffefe8;
+  border-color: #ff6b35;
+  color: #b83308;
+  box-shadow: 0 4px 0 #d94e1f;
+}
+
+.pm-stage-banner.is-lv4 {
+  background: #ff6b35;
+  border-color: #f7c331;
+  color: #ffffff;
+  box-shadow: 0 4px 0 #c73f14;
+}
+
 /* 5-Animal Phone Portrait Switcher Layout Override (higher specificity than phone-mic.css) */
 .pm-animal-card .pm-animal-grid.pm-animal-grid-5 {
   display: grid;
@@ -1593,8 +1714,14 @@
 
   .zoo-animal-btn {
     min-width: 84px;
-    padding: 0 12px;
-    font-size: 14px;
+    padding: 4px 10px;
+    font-size: 13px;
+    gap: 2px;
+  }
+
+  .zoo-animal-trait {
+    font-size: 9.5px;
+    padding: 1px 6px;
   }
 
   .zoo-dock-hint {
@@ -1633,6 +1760,10 @@
     gap: 4px;
   }
 
+  .zoo-animal-trait {
+    display: none;
+  }
+
   .zoo-egg-grid {
     grid-template-columns: 1fr;
   }
@@ -1655,8 +1786,14 @@
 
   .zoo-animal-btn {
     min-width: 84px;
-    padding: 0 12px;
-    font-size: 14px;
+    padding: 4px 10px;
+    font-size: 13px;
+    gap: 2px;
+  }
+
+  .zoo-animal-trait {
+    font-size: 9.5px;
+    padding: 1px 6px;
   }
 
   .zoo-dock-hint {

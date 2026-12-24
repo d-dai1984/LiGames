@@ -23,14 +23,17 @@ import {
   createEmptyEasterEggFrame,
   EasterEggController,
 } from '../easterEggEngine';
+import { ZooSpringEngine } from '../springEngine';
 import {
   type AnimalEasterEggFrame,
   type EasterEggId,
+  type EscalationLevel,
+  type ExpressionTier,
   type FaceRigFrameSnapshot,
 } from './CartoonFaceRig';
 import { FlatWorldBackdrop } from './FlatWorldBackdrop';
 
-export type { AnimalEasterEggFrame, EasterEggId };
+export type { AnimalEasterEggFrame, EasterEggId, EscalationLevel, ExpressionTier };
 
 export type ZooAnimalId =
   | 'marmot'
@@ -47,7 +50,10 @@ export interface ZooStageFrameSnapshot extends FaceRigFrameSnapshot {
   jitter: number;
   burstCharge: number;
   isBursting: boolean;
-  tier: 'calm' | 'talk' | 'shout' | 'burst';
+  tier: ExpressionTier;
+  tauntIntensity?: number;
+  escalationLevel?: EscalationLevel;
+  tauntBubbleText?: string | null;
   egg?: AnimalEasterEggFrame;
 }
 
@@ -94,8 +100,27 @@ function createInitialSlotSnapshot(): ZooStageFrameSnapshot {
     burstCharge: 0,
     isBursting: false,
     tier: 'calm',
+    tauntIntensity: 0,
+    escalationLevel: 0,
+    tauntBubbleText: null,
     egg: createEmptyEasterEggFrame(),
   };
+}
+
+function resolveSnapshotLevel(snap: ZooStageFrameSnapshot): EscalationLevel {
+  if (snap.isBursting || snap.tier === 'burst') {
+    return 4;
+  }
+  if (snap.escalationLevel !== undefined) {
+    return snap.escalationLevel;
+  }
+  if (snap.tier === 'shout') {
+    return snap.stretch >= 0.65 ? 3 : 2;
+  }
+  if (snap.tier === 'talk') {
+    return 1;
+  }
+  return 0;
 }
 
 function isFullBodyEgg(egg: AnimalEasterEggFrame | undefined): boolean {
@@ -148,6 +173,7 @@ interface StageDirectorProps {
     { current: ZooStageFrameSnapshot },
     { current: ZooStageFrameSnapshot },
   ];
+  slotTouchBoostsRef: { current: [number, number, number] };
   onComicBubbleChangeRef: { current: ((text: string | null) => void) | undefined };
 }
 
@@ -159,6 +185,7 @@ function StageDirector({
   frameRef,
   slotControllers,
   slotFrames,
+  slotTouchBoostsRef,
   onComicBubbleChangeRef,
 }: StageDirectorProps): JSX.Element {
   const camera = useThree((state) => state.camera);
@@ -168,11 +195,30 @@ function StageDirector({
   const rightSlotGroupRef = useRef<THREE.Group>(null);
   const lastBubbleRef = useRef<string | null>(null);
 
+  // Independent ZooSpringEngines for left & right panoramic companions so every
+  // animal reacts strictly according to its OWN vocal wakeDb / burstDb threshold!
+  const companionEngines = useMemo(
+    () => ({
+      left: new ZooSpringEngine(leftAnimalId),
+      right: new ZooSpringEngine(rightAnimalId),
+    }),
+    // Initialize once; animal switches synced via setAnimal below
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
+
+  useEffect(() => {
+    companionEngines.left.setAnimal(leftAnimalId);
+    companionEngines.right.setAnimal(rightAnimalId);
+  }, [companionEngines, leftAnimalId, rightAnimalId]);
+
   const rigRef = useRef({
     time: 0,
     camY: CLOSEUP_CAM_Y,
     camZ: CLOSEUP_CAM_Z,
     shakePower: 0,
+    prevLeadBursting: false,
+    prevLeadManualTaunt: false,
   });
 
   useFrame((_, rawDelta) => {
@@ -186,7 +232,7 @@ function StageDirector({
     const leftEgg = isTrio ? slotControllers[0].step(dt, baseSnap.db) : createEmptyEasterEggFrame();
     const rightEgg = isTrio ? slotControllers[2].step(dt, baseSnap.db) : createEmptyEasterEggFrame();
 
-    // Sync center lead slot frame (zero heap allocation — mutate existing snapshot object)
+    // Sync center lead slot frame directly from parent spring engine snapshot (zero GC)
     const leadFrame = slotFrames[1].current;
     leadFrame.db = baseSnap.db;
     leadFrame.stretch = baseSnap.stretch;
@@ -194,51 +240,110 @@ function StageDirector({
     leadFrame.burstCharge = baseSnap.burstCharge;
     leadFrame.isBursting = baseSnap.isBursting;
     leadFrame.tier = baseSnap.tier;
+    leadFrame.tauntIntensity = baseSnap.tauntIntensity ?? 0;
+    leadFrame.escalationLevel = resolveSnapshotLevel(baseSnap);
+    leadFrame.tauntBubbleText = baseSnap.tauntBubbleText ?? null;
     leadFrame.egg = leadEgg;
 
-    // Also attach leadEgg onto parent frameRef so Backdrop can react if needed
+    // Also attach leadEgg onto parent frameRef so Backdrop can react cleanly
     baseSnap.egg = leadEgg;
 
-    // Sync left & right chorus companions with subtle organic phase variation
+    // 2. Step independent left & right companion ZooSpringEngines using live dB & per-slot touch!
+    const isManualBurstStart =
+      baseSnap.isBursting && !state.prevLeadBursting && baseSnap.db < 72;
+    const isManualTauntStart =
+      baseSnap.tier === 'taunt' &&
+      !state.prevLeadManualTaunt &&
+      baseSnap.db < 44;
+    state.prevLeadBursting = baseSnap.isBursting;
+    state.prevLeadManualTaunt = baseSnap.tier === 'taunt' && baseSnap.db < 44;
+
     if (isTrio) {
-      const leftWave = 0.92 + Math.sin(state.time * 4.3 + 0.7) * 0.1;
-      const rightWave = 0.92 + Math.cos(state.time * 4.1 + 1.9) * 0.1;
+      if (isManualBurstStart) {
+        companionEngines.left.triggerManualBurst();
+        companionEngines.right.triggerManualBurst();
+      } else if (isManualTauntStart) {
+        companionEngines.left.triggerManualTaunt();
+        companionEngines.right.triggerManualTaunt();
+      }
+
+      const leftOut = companionEngines.left.step({
+        db: baseSnap.db,
+        touchBoost: slotTouchBoostsRef.current[0],
+        dt,
+      });
+      const rightOut = companionEngines.right.step({
+        db: baseSnap.db,
+        touchBoost: slotTouchBoostsRef.current[2],
+        dt,
+      });
 
       const leftFrame = slotFrames[0].current;
-      leftFrame.db = baseSnap.db;
-      leftFrame.stretch = baseSnap.stretch * leftWave;
-      leftFrame.jitter = baseSnap.jitter * 0.95;
-      leftFrame.burstCharge = baseSnap.burstCharge;
-      leftFrame.isBursting = baseSnap.isBursting;
-      leftFrame.tier = baseSnap.tier;
+      leftFrame.db = leftOut.db;
+      leftFrame.stretch = leftOut.stretch;
+      leftFrame.jitter = leftOut.jitter;
+      leftFrame.burstCharge = leftOut.burstCharge;
+      leftFrame.isBursting = leftOut.isBursting;
+      leftFrame.tier = leftOut.tier;
+      leftFrame.tauntIntensity = leftOut.tauntIntensity;
+      leftFrame.escalationLevel = leftOut.escalationLevel;
+      leftFrame.tauntBubbleText = leftOut.tauntBubbleText;
       leftFrame.egg = leftEgg;
 
       const rightFrame = slotFrames[2].current;
-      rightFrame.db = baseSnap.db;
-      rightFrame.stretch = baseSnap.stretch * rightWave;
-      rightFrame.jitter = baseSnap.jitter * 1.05;
-      rightFrame.burstCharge = baseSnap.burstCharge;
-      rightFrame.isBursting = baseSnap.isBursting;
-      rightFrame.tier = baseSnap.tier;
+      rightFrame.db = rightOut.db;
+      rightFrame.stretch = rightOut.stretch;
+      rightFrame.jitter = rightOut.jitter;
+      rightFrame.burstCharge = rightOut.burstCharge;
+      rightFrame.isBursting = rightOut.isBursting;
+      rightFrame.tier = rightOut.tier;
+      rightFrame.tauntIntensity = rightOut.tauntIntensity;
+      rightFrame.escalationLevel = rightOut.escalationLevel;
+      rightFrame.tauntBubbleText = rightOut.tauntBubbleText;
       rightFrame.egg = rightEgg;
     }
 
-    // Emit comic bubble text changes without spamming React renders
-    const activeBubble =
+    // 3. Emit comic bubble text (easter egg bubble takes priority, then smug taunt bubble)
+    const eggBubble =
       leadEgg.comicBubbleText ??
       (isTrio ? (leftEgg.comicBubbleText ?? rightEgg.comicBubbleText) : null);
+    const tauntBubble =
+      leadFrame.tauntBubbleText ??
+      (isTrio
+        ? (slotFrames[0].current.tauntBubbleText ??
+            slotFrames[2].current.tauntBubbleText ??
+            null)
+        : null);
+    const activeBubble = eggBubble ?? tauntBubble ?? null;
+
     if (activeBubble !== lastBubbleRef.current) {
       lastBubbleRef.current = activeBubble;
       onComicBubbleChangeRef.current?.(activeBubble);
     }
 
-    // 2. Close-Up Big Face <-> Full-Body Burst Dynamic Camera Rig
+    // 4. Wave 3 Progressive Close-Up <-> Taunt Lean-In <-> Lv.1..Lv.4 Camera Rig
     const aspect = size.width / Math.max(1, size.height);
     const isUltrawide = aspect >= TRIO_ASPECT_THRESHOLD;
 
-    const stretch = Math.max(0, Math.min(1.4, baseSnap.stretch));
-    const jitter = Math.max(0, Math.min(2, baseSnap.jitter));
-    const isBursting = baseSnap.isBursting;
+    const leadLevel = leadFrame.escalationLevel ?? 0;
+    const leftLevel = isTrio ? (slotFrames[0].current.escalationLevel ?? 0) : 0;
+    const rightLevel = isTrio ? (slotFrames[2].current.escalationLevel ?? 0) : 0;
+    const maxLevel: EscalationLevel = Math.max(
+      leadLevel,
+      leftLevel,
+      rightLevel,
+    ) as EscalationLevel;
+
+    const anyBursting =
+      leadFrame.isBursting ||
+      (isTrio &&
+        (slotFrames[0].current.isBursting || slotFrames[2].current.isBursting));
+    const anyTaunting =
+      leadFrame.tier === 'taunt' ||
+      (leadFrame.tauntIntensity ?? 0) > 0.12 ||
+      (isTrio &&
+        (slotFrames[0].current.tier === 'taunt' ||
+          slotFrames[2].current.tier === 'taunt'));
     const anyFullBodyEgg =
       isFullBodyEgg(leadEgg) ||
       (isTrio && (isFullBodyEgg(leftEgg) || isFullBodyEgg(rightEgg)));
@@ -247,8 +352,9 @@ function StageDirector({
       leadAnimalId === 'giraffe' ||
       (isTrio && (leftAnimalId === 'giraffe' || rightAnimalId === 'giraffe'));
 
+    const jitter = Math.max(0, Math.min(2, baseSnap.jitter));
+
     // Base close-up distance: ~4.65 on 16:9, ~5.45 on 32:9 ultrawide (clean sky clearance under top HUD)
-    // (When manual 'trio' is enabled on narrow 16:9, pull out slightly so all 3 faces fit!)
     const baseCloseZ = isUltrawide
       ? 5.45
       : isTrio
@@ -259,32 +365,39 @@ function StageDirector({
     let targetZ = baseCloseZ;
     let targetY = baseCloseY;
 
-    if (isBursting || anyFullBodyEgg) {
-      // Rapid spring zoom-out to full-body stage center so the entire animal goes berserk!
-      const burstExtraZ = hasTallGiraffe && isBursting ? 3.2 : 0;
+    if (anyBursting || maxLevel === 4 || anyFullBodyEgg) {
+      // Lv.4 / Full-body egg: zoom all the way out to full-body stage center!
+      const burstExtraZ = hasTallGiraffe && anyBursting ? 3.2 : 0;
       const ultrawideExtraZ = isUltrawide ? 1.4 : 0;
       targetZ = 13.4 + burstExtraZ + ultrawideExtraZ;
-      targetY = hasTallGiraffe && isBursting ? 2.45 : isUltrawide ? 1.55 : 1.75;
-    } else if (baseSnap.tier === 'shout' || stretch > 0.45) {
-      // Smooth dramatic pullback during shouting
-      const shoutProgress = Math.min(1, Math.max(0, (stretch - 0.15) / 0.85));
-      const giraffeExtra = hasTallGiraffe ? shoutProgress * 4.2 : 0;
-      targetZ = baseCloseZ + shoutProgress * 4.8 + giraffeExtra;
-      targetY = baseCloseY + (hasTallGiraffe ? shoutProgress * 0.75 : -shoutProgress * 0.15);
-    } else if (baseSnap.tier === 'talk' || stretch > 0.1) {
-      const talkProgress = Math.min(1, stretch * 1.4);
-      targetZ = baseCloseZ + talkProgress * 2.2;
+      targetY = hasTallGiraffe && anyBursting ? 2.45 : isUltrawide ? 1.55 : 1.75;
+    } else if (maxLevel === 3) {
+      // Lv.3: heavy roar pushes further back (~7.6..8.6) with giraffe allowance
+      const giraffeExtra = hasTallGiraffe ? 2.2 : 0;
+      targetZ = baseCloseZ + 3.0 + giraffeExtra;
+      targetY = baseCloseY + (hasTallGiraffe ? 0.45 : -0.1);
+    } else if (maxLevel === 2) {
+      // Lv.2: medium deformation pushes gently back (~6.0..6.8)
+      const giraffeExtra = hasTallGiraffe ? 0.7 : 0;
+      targetZ = baseCloseZ + 1.35 + giraffeExtra;
+      targetY = baseCloseY + (hasTallGiraffe ? 0.15 : -0.04);
+    } else if (maxLevel === 1) {
+      // Lv.1: stays close-up so subtle twitches are super cute and clear!
+      targetZ = baseCloseZ;
       targetY = baseCloseY;
+    } else if (anyTaunting) {
+      // Smug Taunt: leans slightly CLOSER right into the glass mocking you!
+      targetZ = Math.max(4.15, baseCloseZ - 0.22);
+      targetY = baseCloseY + 0.02;
     }
 
-    // Fast punchy zoom-out on burst/egg, silky glide back to close-up cute face on calm
     const isZoomingOut = targetZ > state.camZ;
-    const zoomRate = isZoomingOut ? 8.8 : 4.6;
+    const zoomRate = isZoomingOut ? 8.6 : 4.8;
     const trackLerp = Math.min(1, dt * zoomRate);
     state.camY += (targetY - state.camY) * trackLerp;
     state.camZ += (targetZ - state.camZ) * trackLerp;
 
-    // 3. Dynamically space left & right companions in Trio Chorus so they never collide
+    // 5. Dynamically space left & right companions in Trio Chorus so they never collide
     if (isTrio && leftSlotGroupRef.current && rightSlotGroupRef.current) {
       let visibleHalfW = state.camZ * 0.4142 * aspect;
       if (camera instanceof THREE.PerspectiveCamera) {
@@ -298,15 +411,17 @@ function StageDirector({
       rightSlotGroupRef.current.position.set(wingOffset, 0, -0.05);
     }
 
-    // 4. Fun comedic camera shake during shout / burst / sneeze blast
+    // 6. Progressive comedic camera shake (zero at calm/taunt/Lv.1 -> mild Lv.2 -> strong Lv.3 -> max Lv.4)
     const isSneezeBlast =
       leadEgg.activeEgg === 'sneeze-blast' && leadEgg.eggPhase === 'active';
     const targetShake =
-      isBursting || isSneezeBlast
+      anyBursting || maxLevel === 4 || isSneezeBlast
         ? 0.24 + jitter * 0.08
-        : baseSnap.tier === 'shout'
-          ? 0.08 + jitter * 0.06
-          : 0;
+        : maxLevel === 3
+          ? 0.095 + jitter * 0.06
+          : maxLevel === 2
+            ? 0.03 + jitter * 0.025
+            : 0;
     state.shakePower += (targetShake - state.shakePower) * Math.min(1, dt * 14);
 
     const shakeX =
@@ -434,11 +549,16 @@ export function ZooCanvasStage({
     [],
   );
 
+  const slotTouchBoostsRef = useRef<[number, number, number]>([0, 0, 0]);
+
   // Reset slot easter egg gestures cleanly when switching lead animal
   useEffect(() => {
     slotControllers[0].reset();
     slotControllers[1].reset();
     slotControllers[2].reset();
+    slotTouchBoostsRef.current[0] = 0;
+    slotTouchBoostsRef.current[1] = 0;
+    slotTouchBoostsRef.current[2] = 0;
     onComicBubbleRef.current?.(null);
   }, [animalId, slotControllers]);
 
@@ -447,24 +567,35 @@ export function ZooCanvasStage({
   const lastBoostRef = useRef(0);
 
   const emitTouchBoost = useCallback(
-    (nextBoost: number) => {
+    (slotIndex: 0 | 1 | 2, nextBoost: number) => {
       const clamped = Math.max(0, Math.min(1, nextBoost));
-      if (Math.abs(clamped - lastBoostRef.current) > 0.004 || clamped === 0) {
-        lastBoostRef.current = clamped;
-        onTouchBoostChange?.(clamped);
+      slotTouchBoostsRef.current[slotIndex] = clamped;
+      // Lead center slot (or solo mode) reports to parent touchBoost callback
+      if (slotIndex === 1) {
+        if (Math.abs(clamped - lastBoostRef.current) > 0.004 || clamped === 0) {
+          lastBoostRef.current = clamped;
+          onTouchBoostChange?.(clamped);
+        }
       }
     },
     [onTouchBoostChange],
   );
 
+  const clearAllTouchBoosts = useCallback(() => {
+    slotTouchBoostsRef.current[0] = 0;
+    slotTouchBoostsRef.current[1] = 0;
+    slotTouchBoostsRef.current[2] = 0;
+    if (lastBoostRef.current !== 0) {
+      lastBoostRef.current = 0;
+      onTouchBoostChange?.(0);
+    }
+  }, [onTouchBoostChange]);
+
   useEffect(() => {
     return () => {
-      if (lastBoostRef.current !== 0) {
-        lastBoostRef.current = 0;
-        onTouchBoostChange?.(0);
-      }
+      clearAllTouchBoosts();
     };
-  }, [onTouchBoostChange]);
+  }, [clearAllTouchBoosts]);
 
   const computeSlotCoords = useCallback(
     (
@@ -478,7 +609,7 @@ export function ZooCanvasStage({
       const height = Math.max(1, rect?.height ?? 720);
       const nx = Math.max(0, Math.min(1, (clientX - (rect?.left ?? 0)) / width));
       const ny = Math.max(0, Math.min(1, (clientY - (rect?.top ?? 0)) / height));
-      const localY = 1 - ny * 2; // +1 top, -1 bottom
+      const localY = 1 - ny * 2;
 
       if (!isTrio) {
         return {
@@ -536,19 +667,18 @@ export function ZooCanvasStage({
         nowMs,
       });
 
-      // 3-finger stage-wide disco syncs all visible animals!
       if (totalStagePointers >= 3) {
-        emitTouchBoost(0);
+        clearAllTouchBoosts();
         if (isTrio) {
           slotControllers[0].triggerEgg('three-finger-disco');
           slotControllers[1].triggerEgg('three-finger-disco');
           slotControllers[2].triggerEgg('three-finger-disco');
         }
       } else if (totalStagePointers >= 2) {
-        emitTouchBoost(0);
+        clearAllTouchBoosts();
       }
     },
-    [computeSlotCoords, emitTouchBoost, isTrio, slotControllers],
+    [clearAllTouchBoosts, computeSlotCoords, isTrio, slotControllers],
   );
 
   const handlePointerMove = useCallback(
@@ -572,18 +702,17 @@ export function ZooCanvasStage({
         nowMs: Date.now(),
       });
 
-      // Feed upward drag to touchBoost ONLY when single-finger & not consumed by easter egg gesture
       if (totalStagePointers === 1 && !controller.isGestureSuppressingTouchBoost()) {
         const upwardDelta = rec.startY - event.clientY;
         if (upwardDelta > 28) {
           const dragSpan = Math.max(120, rectHeight * 0.36);
           const normalized = (upwardDelta - 28) / dragSpan;
-          emitTouchBoost(normalized);
-        } else if (lastBoostRef.current > 0) {
-          emitTouchBoost(0);
+          emitTouchBoost(rec.slotIndex, normalized);
+        } else {
+          emitTouchBoost(rec.slotIndex, 0);
         }
-      } else if (lastBoostRef.current > 0) {
-        emitTouchBoost(0);
+      } else {
+        emitTouchBoost(rec.slotIndex, 0);
       }
     },
     [computeSlotCoords, emitTouchBoost, slotControllers],
@@ -605,11 +734,12 @@ export function ZooCanvasStage({
       }
 
       slotControllers[rec.slotIndex].onPointerUp(event.pointerId, Date.now());
+      emitTouchBoost(rec.slotIndex, 0);
       if (pointersMapRef.current.size === 0) {
-        emitTouchBoost(0);
+        clearAllTouchBoosts();
       }
     },
-    [emitTouchBoost, slotControllers],
+    [clearAllTouchBoosts, emitTouchBoost, slotControllers],
   );
 
   const handlePointerCancel = useCallback(
@@ -628,11 +758,12 @@ export function ZooCanvasStage({
       }
 
       slotControllers[rec.slotIndex].onPointerCancel(event.pointerId, Date.now());
+      emitTouchBoost(rec.slotIndex, 0);
       if (pointersMapRef.current.size === 0) {
-        emitTouchBoost(0);
+        clearAllTouchBoosts();
       }
     },
-    [emitTouchBoost, slotControllers],
+    [clearAllTouchBoosts, emitTouchBoost, slotControllers],
   );
 
   return (
@@ -683,6 +814,7 @@ export function ZooCanvasStage({
           frameRef={frameRef}
           slotControllers={slotControllers}
           slotFrames={slotFrames}
+          slotTouchBoostsRef={slotTouchBoostsRef}
           onComicBubbleChangeRef={onComicBubbleRef}
         />
       </Canvas>

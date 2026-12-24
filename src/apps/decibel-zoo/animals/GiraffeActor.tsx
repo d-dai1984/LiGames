@@ -32,7 +32,10 @@ export interface ActorFrameSnapshot {
   jitter: number;
   burstCharge: number;
   isBursting: boolean;
-  tier: 'calm' | 'talk' | 'shout' | 'burst';
+  tier: 'calm' | 'taunt' | 'talk' | 'shout' | 'burst';
+  tauntIntensity?: number;
+  escalationLevel?: 0 | 1 | 2 | 3 | 4;
+  tauntBubbleText?: string | null;
   egg?: AnimalEasterEggFrame;
 }
 
@@ -107,6 +110,7 @@ export function GiraffeActor({
   const bodyGroupRef = useRef<THREE.Group>(null);
   const tailRef = useRef<THREE.Group>(null);
   const headGroupRef = useRef<THREE.Group>(null);
+  const snoutGroupRef = useRef<THREE.Group>(null);
   const leftEarRef = useRef<THREE.Group>(null);
   const rightEarRef = useRef<THREE.Group>(null);
   const leftOssiconeRef = useRef<THREE.Group>(null);
@@ -136,6 +140,7 @@ export function GiraffeActor({
     boopSquishY: 1,
     boopLift: 0,
     burstBikeBlend: 0,
+    tauntBlend: 0,
     wasSleeping: false,
     startleTimer: 0,
   });
@@ -199,12 +204,33 @@ export function GiraffeActor({
     const stretch = Math.max(0, Math.min(1.25, snap.stretch));
     const jitter = Math.max(0, Math.min(2, snap.jitter));
     const isBursting = snap.isBursting;
-    const isShout = snap.tier === 'shout' || isBursting;
 
     const egg = snap.egg;
     const activeEgg = egg?.activeEgg ?? null;
     const eggPhase = egg?.eggPhase ?? 'idle';
     const eggProgress = Math.max(0, Math.min(1, egg?.eggProgress ?? 0));
+
+    const rawTaunt = !activeEgg
+      ? Math.max(0, Math.min(1, snap.tauntIntensity ?? (snap.tier === 'taunt' ? 1 : 0)))
+      : 0;
+    const isTaunt = rawTaunt > 0.12 && !activeEgg;
+
+    // 4-stage progressive escalation level (0=calm/taunt, 1=perk, 2=medium, 3=S-noodle, 4=burst bicycle)
+    const level: 0 | 1 | 2 | 3 | 4 = isBursting
+      ? 4
+      : isTaunt
+        ? 0
+        : (snap.escalationLevel ??
+          (snap.tier === 'burst'
+            ? 4
+            : snap.tier === 'shout'
+              ? stretch >= 0.65
+                ? 3
+                : 2
+              : snap.tier === 'talk'
+                ? 1
+                : 0));
+    const isHighRoar = level >= 3;
 
     // Startled jump if sleep bubble is interrupted into burst/shout/poke
     const isSleeping = activeEgg === 'pat-sleep-bubble';
@@ -218,13 +244,14 @@ export function GiraffeActor({
     const startleU = sp.startleTimer > 0 ? 1 - sp.startleTimer / 0.52 : 0;
     const startleJump = sp.startleTimer > 0 ? Math.sin(startleU * Math.PI) * 0.95 : 0;
 
-    // Smooth egg blend weights
+    // Smooth egg & taunt blend weights
     const blendRate = Math.min(1, dt * 11);
     sp.tickleBlend += ((activeEgg === 'tickle-laugh' ? 1 : 0) - sp.tickleBlend) * blendRate;
     sp.discoBlend += ((activeEgg === 'three-finger-disco' ? 1 : 0) - sp.discoBlend) * blendRate;
     sp.sleepBlend += ((isSleeping ? 1 : 0) - sp.sleepBlend) * Math.min(1, dt * 7);
     sp.dizzyBlend += ((activeEgg === 'dizzy-spin' ? 1 : 0) - sp.dizzyBlend) * blendRate;
-    sp.burstBikeBlend += ((isBursting ? 1 : 0) - sp.burstBikeBlend) * Math.min(1, dt * 10);
+    sp.burstBikeBlend += ((level === 4 ? 1 : 0) - sp.burstBikeBlend) * Math.min(1, dt * 10);
+    sp.tauntBlend += ((isTaunt ? rawTaunt : 0) - sp.tauntBlend) * Math.min(1, dt * 12);
 
     // Dodge-poke smooth targets
     const dodgeRate = Math.min(1, dt * 22);
@@ -303,24 +330,41 @@ export function GiraffeActor({
       }
     }
 
-    // Target neck length: compact 1.08u at calm (head strictly at world y=2.0!) -> up to ~4.85u rubber noodle at burst!
+    // Target neck length strictly progressive by escalation level:
+    // Taunt / Lv.0 = locked at 1.08u (zero stretch!)
+    // Lv.1 = tiny +12% neck perk (~1.21..1.30u)
+    // Lv.2 = +42% medium stretch (~1.54..2.35u)
+    // Lv.3 = tall wild S-curve rubber noodle (~3.10..4.15u)
+    // Lv.4 = max S-noodle (~4.85u)
     const sleepSlump = sp.sleepBlend * -0.14;
-    const targetLen = 1.08 + stretch * 3.1 + (isBursting ? 0.65 : 0) + sleepSlump + startleJump * 0.35;
+    let levelTargetLen = 1.08;
+    if (level === 1) {
+      levelTargetLen = 1.21 + Math.min(0.14, stretch * 0.45);
+    } else if (level === 2) {
+      levelTargetLen = 1.54 + Math.min(0.85, Math.max(0, stretch - 0.22) * 1.9);
+    } else if (level === 3) {
+      levelTargetLen = 3.05 + Math.min(1.15, Math.max(0, stretch - 0.6) * 2.1);
+    } else if (level === 4) {
+      levelTargetLen = 4.85;
+    }
+    const targetLen = isTaunt ? 1.08 : levelTargetLen + sleepSlump + startleJump * 0.35;
     const targetDelta = (targetLen - sp.prevTargetLen) / Math.max(0.008, dt);
     sp.prevTargetLen = targetLen;
 
-    const lenStiff = isBursting ? 115 : 82;
-    const lenDamp = isBursting ? 7.2 : 6.8;
+    const lenStiff = level === 4 ? 115 : 84;
+    const lenDamp = level === 4 ? 7.2 : 7.0;
     const lenAcc = (targetLen - sp.neckLen) * lenStiff - sp.neckVel * lenDamp;
     sp.neckVel += lenAcc * dt;
     sp.neckLen = Math.max(0.88, Math.min(5.1, sp.neckLen + sp.neckVel * dt));
 
-    // Lateral rubber-spring sway kicked by stretch, shout, burst, and eggs!
-    const swayKick =
-      Math.max(-20, Math.min(20, -targetDelta * 0.26)) +
-      (isBursting ? Math.sin(sp.time * 15) * 20 : 0) +
-      (snap.tier === 'shout' ? Math.sin(sp.time * 11) * (9 + jitter * 6) : 0);
-    const swayAcc = -sp.sway * 32 - sp.swayVel * 3.4 + swayKick;
+    // Lateral rubber-spring sway kicked progressively (none in taunt/Lv.1, gentle in Lv.2, wild in Lv.3/4)
+    const swayKick = isTaunt
+      ? 0
+      : Math.max(-20, Math.min(20, -targetDelta * 0.24)) +
+        (level === 4 ? Math.sin(sp.time * 15) * 20 : 0) +
+        (level === 3 ? Math.sin(sp.time * 11) * (10 + jitter * 6) : 0) +
+        (level === 2 ? Math.sin(sp.time * 6.5) * 3.5 : 0);
+    const swayAcc = -sp.sway * 32 - sp.swayVel * 3.6 + swayKick;
     sp.swayVel += swayAcc * dt;
     sp.sway += sp.swayVel * dt;
 
@@ -345,10 +389,10 @@ export function GiraffeActor({
     const tickleOffsetX = sp.tickleBlend * (-0.72 + Math.sin(sp.time * 22) * 0.12);
     const tickleOffsetY = sp.tickleBlend * (0.72 + Math.abs(Math.cos(sp.time * 30)) * 0.12);
 
-    // Burst bicycle lift: all 4 legs lift off the grass pedaling frantically!
+    // Burst bicycle lift (Lv.4 only; mild bounce at Lv.3, rock-steady in calm/taunt/Lv.1/Lv.2!)
     const bikeLift =
       sp.burstBikeBlend * (0.86 + Math.sin(sp.time * 11) * 0.16) +
-      (snap.tier === 'shout' && !isBursting ? Math.abs(Math.sin(sp.time * 10)) * 0.14 : 0);
+      (level === 3 ? Math.abs(Math.sin(sp.time * 10)) * 0.14 : 0);
 
     const totalLift = bikeLift + sp.boopLift + sneezeRecoilY + startleJump + discoBounce;
     const actorPosX =
@@ -390,15 +434,15 @@ export function GiraffeActor({
 
     // Swishing tail
     if (tailRef.current) {
-      const wagSpeed = isBursting ? 20 : isShout ? 12 : sp.discoBlend > 0.3 ? 13.8 : 3.2;
-      const wagAmp = isBursting ? 0.62 : 0.2 + stretch * 0.24 + sp.tickleBlend * 0.45;
+      const wagSpeed = level === 4 ? 20 : level === 3 ? 12 : sp.discoBlend > 0.3 ? 13.8 : 3.2;
+      const wagAmp = level === 4 ? 0.62 : 0.18 + (level >= 2 ? stretch * 0.24 : 0) + sp.tickleBlend * 0.45;
       tailRef.current.rotation.z = -0.35 + Math.sin(sp.time * wagSpeed) * wagAmp;
     }
 
     // 4 Articulated Legs:
-    // - Burst: frantic cartoon bicycle pedaling in mid-air!
+    // - Lv.4 Burst: frantic cartoon bicycle pedaling in mid-air!
     // - Tickle-laugh: wild legs kicking in air!
-    // - Disco/Shout: playful prance!
+    // - Disco/Lv.3: playful prance!
     for (let i = 0; i < legRefs.current.length; i += 1) {
       const leg = legRefs.current[i];
       if (!leg) {
@@ -415,7 +459,7 @@ export function GiraffeActor({
       const tickleKick = sp.tickleBlend * Math.sin(sp.time * 34 + i * 1.6) * 0.65;
       const discoPrance = sp.discoBlend * Math.sin(discoBeat + i * Math.PI) * 0.24;
       const shoutPrance =
-        !isBursting && snap.tier === 'shout'
+        level === 3
           ? Math.sin(sp.time * 12 + crankPhase) * 0.14
           : 0;
 
@@ -423,8 +467,8 @@ export function GiraffeActor({
       leg.rotation.z = bikeRot + tickleKick + discoPrance + shoutPrance;
     }
 
-    // Articulated 10-segment WILD S-CURVE RUBBER NOODLE NECK!
-    // Anchored at top of chibi torso (local x=0.04, y=1.60), ending at local y=2.68 in calm -> head at y=3.20 (world y=2.0!)
+    // Articulated 10-segment Progressive Neck:
+    // Taunt/Lv.0/Lv.1 = steady upright neck; Lv.2 = gentle sway; Lv.3 = wild S-noodle; Lv.4 = max S-noodle!
     let curX = 0.04;
     let curY = 1.6;
     let cumAngle = 0;
@@ -432,26 +476,26 @@ export function GiraffeActor({
     const segStep = sp.neckLen / NECK_SEGMENTS;
     const widthTaper = Math.max(0.72, 1 - (sp.neckLen - 1.1) * 0.045);
 
-    // In calm, gentle curious sway; in shout/burst, dramatic whipping S-curve rubber noodle!
-    const noodleStrength = Math.min(1.25, Math.max(0, stretch * 0.95 + (isBursting ? 0.5 : 0)));
-    const sWaveSpeed = isBursting ? 12.5 : 8.5;
-    const sWaveAmp = noodleStrength * (isBursting ? 0.88 : 0.62);
+    const sWaveSpeed = level === 4 ? 12.8 : level === 3 ? 9.5 : 5.8;
+    const sWaveAmp =
+      level === 4 ? 0.92 : level === 3 ? 0.68 : level === 2 ? 0.22 : 0;
     const ambientSway = Math.sin(sp.time * 1.5) * (0.04 + sp.sleepBlend * 0.03);
+    const tauntNeckLean = sp.tauntBlend * -0.06;
     const dodgeSteer = -sp.dodgeX * 0.78;
     const dizzyFlop = sp.dizzyBlend * Math.sin(sp.time * 4.2 - 0.8) * 0.42;
 
     for (let i = 0; i < NECK_SEGMENTS; i += 1) {
       const t = (i + 0.5) / NECK_SEGMENTS;
-      // Full S-curve: sin(t * 2.15 * PI - phase) bends lower neck one way and upper neck the opposite!
       const sCurve =
         Math.sin(t * Math.PI * 2.15 - sp.time * sWaveSpeed) * sWaveAmp * (0.35 + t * 0.65);
-      const springBend = sp.sway * 0.14 * (0.3 + t * 0.85);
+      const springBend = (level >= 2 ? sp.sway * 0.14 : sp.sway * 0.04) * (0.3 + t * 0.85);
       const tickleWiggle = sp.tickleBlend * Math.sin(sp.time * 26 - t * 4.2) * 0.25;
       const discoGroove = sp.discoBlend * Math.sin(discoBeat * 0.5 - t * 2.2) * 0.22;
       const sneezeBend = sneezeTilt * (0.4 + t * 0.6);
 
       const segAngle =
         ambientSway * t +
+        tauntNeckLean * t +
         sCurve +
         springBend +
         dodgeSteer * t +
@@ -477,18 +521,19 @@ export function GiraffeActor({
       curY += Math.cos(segAngle) * segStep;
     }
 
-    // Clamp extreme lateral excursion slightly so 3-animal trio chorus stays clean
     const clampedHeadX = Math.max(-2.1, Math.min(2.1, curX));
 
-    // Big adorable chibi head rides on the top tip of the noodle neck!
+    // Big adorable chibi head rides on the top tip of the neck!
     if (headGroupRef.current) {
       const calmBob = Math.sin(sp.time * (sp.sleepBlend > 0.4 ? 1.4 : 2.4)) * 0.028;
       const calmTilt =
         snap.tier === 'calm' && !activeEgg
           ? Math.sin(sp.time * 1.15) * 0.068
           : 0;
-      const trembleX = isShout ? Math.sin(sp.time * 54) * (0.042 + jitter * 0.03) : 0;
-      const trembleY = isShout ? Math.cos(sp.time * 49) * (0.032 + jitter * 0.022) : 0;
+      // Taunt: cocky sideways tilt looking down at player!
+      const tauntTilt = sp.tauntBlend * (0.24 + Math.sin(sp.time * 3.4) * 0.045);
+      const trembleX = isHighRoar ? Math.sin(sp.time * 54) * (0.042 + jitter * 0.03) : 0;
+      const trembleY = isHighRoar ? Math.cos(sp.time * 49) * (0.032 + jitter * 0.022) : 0;
       const discoHeadBob = -sp.discoBlend * Math.abs(Math.sin(discoBeat)) * 0.14;
       const tickleHeadShake = sp.tickleBlend * Math.sin(sp.time * 32) * 0.18;
 
@@ -500,14 +545,15 @@ export function GiraffeActor({
       headGroupRef.current.rotation.z =
         cumAngle * 0.52 +
         calmTilt +
+        tauntTilt +
         sp.dodgeTilt * 0.72 +
         sneezeTilt * 0.65 +
         tickleHeadShake -
         sp.discoBlend * Math.sin(discoBeat * 0.5) * 0.2 +
         sp.sleepBlend * 0.1 +
-        Math.sin(sp.time * 10) * (isBursting ? 0.12 : 0.015);
+        Math.sin(sp.time * 10) * (level === 4 ? 0.12 : 0.015);
 
-      const headPop = 1 + (isBursting ? 0.1 : stretch * 0.05);
+      const headPop = 1 + (level === 4 ? 0.1 : level === 3 ? 0.05 : level === 2 ? 0.025 : 0);
       headGroupRef.current.scale.set(
         headPop * sp.squashX * sneezeScaleX,
         headPop * sp.squashY * sneezeScaleY,
@@ -515,26 +561,42 @@ export function GiraffeActor({
       );
     }
 
-    // Cute calm ear twitch -> crazy wild flapping in shout/burst -> droopy in sleep!
+    // Taunt: sassy horizontal grass-chewing snout motion (傲娇斜眼嚼草)!
+    if (snoutGroupRef.current) {
+      const chewX = sp.tauntBlend * Math.sin(sp.time * 6.8) * 0.11;
+      const chewY = sp.tauntBlend * Math.cos(sp.time * 13.6) * 0.035;
+      const chewSX = 1 + sp.tauntBlend * Math.sin(sp.time * 6.8) * 0.08;
+      const chewSY = 1 - sp.tauntBlend * Math.cos(sp.time * 6.8) * 0.06;
+      snoutGroupRef.current.position.set(chewX, chewY, 0);
+      snoutGroupRef.current.scale.set(chewSX, chewSY, 1);
+    }
+
+    // Ears: lazy cocky asymmetric in taunt -> quick alert flick at Lv.1 -> flapping at Lv.2 -> wild at Lv.3/4!
     const calmTwitch =
       snap.tier === 'calm' && Math.sin(sp.time * 1.7) > 0.92
         ? Math.sin(sp.time * 28) * 0.14
         : 0;
+    const lv1Flick = level === 1 ? Math.sin(sp.time * 22) * 0.22 : 0;
     const earFlap =
-      Math.sin(sp.time * (isBursting ? 28 : isShout ? 18 : 3.2)) *
-      (0.05 + stretch * 0.28 + (isBursting ? 0.24 : 0));
+      level >= 2
+        ? Math.sin(sp.time * (level === 4 ? 28 : level === 3 ? 20 : 12)) *
+          (level === 4 ? 0.45 : level === 3 ? 0.32 : 0.16)
+        : Math.sin(sp.time * 3.2) * 0.05;
     const sleepDroop = sp.sleepBlend * 0.45;
     const startlePerk = startleJump * -0.55;
+    const earLift = level >= 2 ? Math.min(0.4, stretch * 0.34) : level === 1 ? 0.18 : 0;
 
     if (leftEarRef.current) {
-      leftEarRef.current.rotation.z = 0.86 - stretch * 0.34 + earFlap + calmTwitch + sleepDroop + startlePerk;
+      leftEarRef.current.rotation.z =
+        0.86 - earLift + earFlap + calmTwitch + lv1Flick + sleepDroop + startlePerk + sp.tauntBlend * 0.24;
     }
     if (rightEarRef.current) {
-      rightEarRef.current.rotation.z = -0.86 + stretch * 0.34 - earFlap - sleepDroop - startlePerk;
+      rightEarRef.current.rotation.z =
+        -0.86 + earLift - earFlap - lv1Flick - sleepDroop - startlePerk + sp.tauntBlend * 0.14;
     }
 
-    // Twin ossicones bobble wildly on secondary spring
-    const ossBounce = isBursting ? Math.sin(sp.time * 22) * 0.24 : 0;
+    // Twin ossicones bobble on secondary spring
+    const ossBounce = level === 4 ? Math.sin(sp.time * 22) * 0.24 : 0;
     if (leftOssiconeRef.current) {
       leftOssiconeRef.current.rotation.z = 0.18 + sp.ossiconeLag * 0.42 + ossBounce;
     }
@@ -716,16 +778,18 @@ export function GiraffeActor({
             <meshBasicMaterial color="#8C5327" toneMapped={false} />
           </mesh>
 
-          {/* Warm Cream Snout Patch + Cute Nostrils */}
-          <mesh geometry={geometries.snout} position={[0, -0.34, 0.04]}>
-            <meshBasicMaterial color="#FCE07A" toneMapped={false} />
-          </mesh>
-          <mesh geometry={geometries.circle} position={[-0.18, -0.1, 0.08]} scale={[0.055, 0.04, 1]}>
-            <meshBasicMaterial color="#8C5327" toneMapped={false} />
-          </mesh>
-          <mesh geometry={geometries.circle} position={[0.18, -0.1, 0.08]} scale={[0.055, 0.04, 1]}>
-            <meshBasicMaterial color="#8C5327" toneMapped={false} />
-          </mesh>
+          {/* Warm Cream Snout Patch + Cute Nostrils (chews horizontally in taunt!) */}
+          <group ref={snoutGroupRef}>
+            <mesh geometry={geometries.snout} position={[0, -0.34, 0.04]}>
+              <meshBasicMaterial color="#FCE07A" toneMapped={false} />
+            </mesh>
+            <mesh geometry={geometries.circle} position={[-0.18, -0.1, 0.08]} scale={[0.055, 0.04, 1]}>
+              <meshBasicMaterial color="#8C5327" toneMapped={false} />
+            </mesh>
+            <mesh geometry={geometries.circle} position={[0.18, -0.1, 0.08]} scale={[0.055, 0.04, 1]}>
+              <meshBasicMaterial color="#8C5327" toneMapped={false} />
+            </mesh>
+          </group>
 
           {/* Large Close-Up Cartoon Face */}
           <CartoonFaceRig

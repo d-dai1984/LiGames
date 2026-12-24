@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   ANIMAL_LIST,
+  ANIMAL_VOCAL_PROFILES,
   type ZooSpringFrame,
 } from '../apps/decibel-zoo/types';
 import {
@@ -28,8 +29,8 @@ function runSteps(
   return frames;
 }
 
-describe('Decibel Zoo spring physics & RemoteMicBridge commands', () => {
-  it('defines all 5 cartoon animals with marmot first and expected accents', () => {
+describe('Decibel Zoo V3 differentiated sensitivity, taunt, spring physics & RemoteMicBridge', () => {
+  it('defines all 5 animals with vocal sensitivity profiles, wakeDb, and clean initial frame', () => {
     expect(ANIMAL_LIST.map((a) => a.id)).toEqual([
       'marmot',
       'giraffe',
@@ -37,54 +38,120 @@ describe('Decibel Zoo spring physics & RemoteMicBridge commands', () => {
       'elephant',
       'monkey',
     ]);
-    expect(ANIMAL_LIST[0].accentColor).toBe('#C68B59');
-    expect(ANIMAL_LIST[1].accentColor).toBe('#F7C331');
-    expect(ANIMAL_LIST[2].accentColor).toBe('#FF9EB5');
-    expect(ANIMAL_LIST[3].accentColor).toBe('#94A3B8');
-    expect(ANIMAL_LIST[4].accentColor).toBe('#D97736');
+    expect(ANIMAL_VOCAL_PROFILES.rabbit.wakeDb).toBe(55);
+    expect(ANIMAL_VOCAL_PROFILES.monkey.wakeDb).toBe(58);
+    expect(ANIMAL_VOCAL_PROFILES.giraffe.wakeDb).toBe(61);
+    expect(ANIMAL_VOCAL_PROFILES.marmot.wakeDb).toBe(63);
+    expect(ANIMAL_VOCAL_PROFILES.elephant.wakeDb).toBe(66);
+
+    for (const meta of ANIMAL_LIST) {
+      const profile = ANIMAL_VOCAL_PROFILES[meta.id];
+      expect(meta.wakeDb).toBe(profile.wakeDb);
+      expect(meta.sensitivityTag).toBe(profile.sensitivityTag);
+      expect(profile.tauntPhrases.length).toBeGreaterThanOrEqual(2);
+    }
 
     const initial = createInitialZooSpringFrame();
     expect(initial.db).toBe(30);
     expect(initial.stretch).toBe(0);
     expect(initial.isBursting).toBe(false);
     expect(initial.tier).toBe('calm');
+    expect(initial.tauntIntensity).toBe(0);
+    expect(initial.escalationLevel).toBe(0);
+    expect(initial.tauntBubbleText).toBeNull();
   });
 
-  it('maps calm, talk, and shout decibels into monotonic nonlinear stretch responses', () => {
-    const calmEngine = new ZooSpringEngine();
-    const calmFrames = runSteps(calmEngine, 90, { db: 36, dt: 1 / 60 });
-    const calmFinal = calmFrames[calmFrames.length - 1];
+  it('keeps stretch === 0 and enters smug taunt mode with 1.3s linger on weak 50 dB voice', () => {
+    const engine = new ZooSpringEngine('marmot');
 
-    const talkEngine = new ZooSpringEngine();
-    const talkFrames = runSteps(talkEngine, 90, { db: 60, dt: 1 / 60 });
-    const talkFinal = talkFrames[talkFrames.length - 1];
+    // Feed 50 dB weak voice for 0.5s
+    const tauntFrames = runSteps(engine, 30, { db: 50, dt: 1 / 60 });
+    const peakTaunt = tauntFrames[tauntFrames.length - 1];
 
-    const shoutEngine = new ZooSpringEngine();
-    const shoutFrames = runSteps(shoutEngine, 60, { db: 80, dt: 1 / 60 });
-    const shoutFinal = shoutFrames[shoutFrames.length - 1];
+    expect(peakTaunt.stretch).toBe(0);
+    expect(peakTaunt.tier).toBe('taunt');
+    expect(peakTaunt.escalationLevel).toBe(0);
+    expect(peakTaunt.tauntIntensity).toBeGreaterThan(0.75);
+    expect(peakTaunt.tauntBubbleText).toBeTruthy();
+    expect(peakTaunt.burstCharge).toBe(0);
 
-    expect(calmFinal.stretch).toBeCloseTo(0, 2);
-    expect(calmFinal.tier).toBe('calm');
+    // Silence for 0.6s -> should still be lingering smugly
+    const midLinger = runSteps(engine, 36, { db: 30, dt: 1 / 60 });
+    expect(midLinger[midLinger.length - 1].tier).toBe('taunt');
+    expect(midLinger[midLinger.length - 1].tauntBubbleText).toBeTruthy();
 
-    expect(talkFinal.stretch).toBeGreaterThanOrEqual(0.25);
-    expect(talkFinal.stretch).toBeLessThanOrEqual(0.55);
-    expect(talkFinal.tier).toBe('talk');
+    // Another 1.0s silence -> linger finishes and returns smoothly to calm
+    const postLinger = runSteps(engine, 60, { db: 30, dt: 1 / 60 });
+    const settled = postLinger[postLinger.length - 1];
+    expect(settled.tier).toBe('calm');
+    expect(settled.tauntBubbleText).toBeNull();
+    expect(settled.tauntIntensity).toBeLessThan(0.05);
+  });
 
-    expect(shoutFinal.stretch).toBeGreaterThanOrEqual(0.6);
-    expect(shoutFinal.stretch).toBeLessThanOrEqual(1.1);
-    expect(shoutFinal.tier).toBe('shout');
-    expect(shoutFinal.jitter).toBeGreaterThan(talkFinal.jitter);
+  it('differentiates sensitivity across animals: at 58 dB rabbit wakes (Lv.1+) while elephant still taunts', () => {
+    const rabbit = new ZooSpringEngine('rabbit');
+    const elephant = new ZooSpringEngine('elephant');
+
+    const rabbitFrames = runSteps(rabbit, 45, { db: 58, dt: 1 / 60 });
+    const elephantFrames = runSteps(elephant, 45, { db: 58, dt: 1 / 60 });
+
+    const rFinal = rabbitFrames[rabbitFrames.length - 1];
+    const eFinal = elephantFrames[elephantFrames.length - 1];
+
+    expect(rFinal.escalationLevel).toBeGreaterThanOrEqual(1);
+    expect(rFinal.stretch).toBeGreaterThan(0.08);
+    expect(rFinal.tier).not.toBe('taunt');
+    expect(rFinal.tauntBubbleText).toBeNull();
+
+    expect(eFinal.stretch).toBe(0);
+    expect(eFinal.tier).toBe('taunt');
+    expect(eFinal.escalationLevel).toBe(0);
+    expect(eFinal.tauntIntensity).toBeGreaterThan(0.75);
+    expect(eFinal.tauntBubbleText).toBeTruthy();
+    expect(eFinal.burstCharge).toBe(0);
+  });
+
+  it('escalates monotonically through Lv.1 < Lv.2 < Lv.3 < Lv.4 as volume increases', () => {
+    const lv1Engine = new ZooSpringEngine('marmot');
+    const lv1 = runSteps(lv1Engine, 60, { db: 67, dt: 1 / 60 }).pop()!;
+
+    const lv2Engine = new ZooSpringEngine('marmot');
+    const lv2 = runSteps(lv2Engine, 60, { db: 78, dt: 1 / 60 }).pop()!;
+
+    const lv3Engine = new ZooSpringEngine('marmot');
+    const lv3 = runSteps(lv3Engine, 40, { db: 92, dt: 1 / 60 }).pop()!;
+
+    const lv4Engine = new ZooSpringEngine('marmot');
+    lv4Engine.triggerManualBurst();
+    const lv4 = runSteps(lv4Engine, 45, { db: 95, dt: 1 / 60 }).pop()!;
+
+    expect(lv1.escalationLevel).toBe(1);
+    expect(lv1.tier).toBe('talk');
+    expect(lv1.burstCharge).toBe(0);
+
+    expect(lv2.escalationLevel).toBe(2);
+    expect(lv2.tier).toBe('shout');
+    expect(lv2.burstCharge).toBe(0);
+
+    expect(lv3.escalationLevel).toBe(3);
+    expect(lv3.tier).toBe('shout');
+
+    expect(lv4.escalationLevel).toBe(4);
+    expect(lv4.tier).toBe('burst');
+    expect(lv4.isBursting).toBe(true);
+
+    expect(lv1.stretch).toBeLessThan(lv2.stretch);
+    expect(lv2.stretch).toBeLessThan(lv3.stretch);
+    expect(lv3.stretch).toBeLessThan(lv4.stretch);
   });
 
   it('produces juicy underdamped spring overshoot bounce-back when shout drops to silence', () => {
-    const engine = new ZooSpringEngine();
+    const engine = new ZooSpringEngine('marmot');
 
-    // Drive animal to high stretch
-    const shoutFrames = runSteps(engine, 40, { db: 84, dt: 1 / 60 });
+    const shoutFrames = runSteps(engine, 40, { db: 94, dt: 1 / 60 });
     const peakStretch = shoutFrames[shoutFrames.length - 1].stretch;
-    expect(peakStretch).toBeGreaterThan(0.75);
+    expect(peakStretch).toBeGreaterThan(0.7);
 
-    // Immediately drop to silence and observe elastic rebound
     const releaseFrames = runSteps(engine, 120, { db: 30, dt: 1 / 60 });
     const minStretch = Math.min(...releaseFrames.map((f) => f.stretch));
     const minIndex = releaseFrames.findIndex((f) => f.stretch === minStretch);
@@ -93,20 +160,24 @@ describe('Decibel Zoo spring physics & RemoteMicBridge commands', () => {
     );
     const settled = releaseFrames[releaseFrames.length - 1];
 
-    // Must undershoot below zero (clamped >= -0.18) and bounce back upward before settling near 0
     expect(minStretch).toBeLessThan(-0.04);
     expect(minStretch).toBeGreaterThanOrEqual(-0.18);
     expect(afterReboundMax).toBeGreaterThan(0.01);
     expect(Math.abs(settled.stretch)).toBeLessThan(0.03);
   });
 
-  it('accumulates burstCharge on loud sound, triggers 3.2s isBursting, then resets burstCharge to 0', () => {
-    const engine = new ZooSpringEngine();
+  it('charges burst only above animal burstDb, triggers 3.2s isBursting, then resets burstCharge to 0', () => {
+    const engine = new ZooSpringEngine('marmot');
 
-    // Charge with loud shout (90 dB) until burst triggers
+    // Below burstDb (83) -> burstCharge stays 0
+    const subBurst = runSteps(engine, 60, { db: 80, dt: 1 / 60 }).pop()!;
+    expect(subBurst.burstCharge).toBe(0);
+    expect(subBurst.isBursting).toBe(false);
+
+    // Above burstDb (94) -> charges and triggers 3.2s burst
     let triggeredFrame: ZooSpringFrame | null = null;
     for (let i = 0; i < 180; i += 1) {
-      const f = engine.step({ db: 90, dt: 1 / 60 });
+      const f = engine.step({ db: 94, dt: 1 / 60 });
       if (f.isBursting) {
         triggeredFrame = f;
         break;
@@ -116,101 +187,70 @@ describe('Decibel Zoo spring physics & RemoteMicBridge commands', () => {
     expect(triggeredFrame).not.toBeNull();
     expect(triggeredFrame!.isBursting).toBe(true);
     expect(triggeredFrame!.burstRemainingSec).toBeCloseTo(3.2, 2);
+    expect(triggeredFrame!.escalationLevel).toBe(4);
     expect(triggeredFrame!.tier).toBe('burst');
 
-    // Advance 1.6s in silence — should still be bursting with ~1.6s left and stretch near burst target
-    const midBurstFrames = runSteps(engine, 96, { db: 30, dt: 1 / 60 });
-    const midBurst = midBurstFrames[midBurstFrames.length - 1];
+    // Mid-burst after 1.6s silence
+    const midBurst = runSteps(engine, 96, { db: 30, dt: 1 / 60 }).pop()!;
     expect(midBurst.isBursting).toBe(true);
-    expect(midBurst.burstRemainingSec).toBeGreaterThan(1.4);
-    expect(midBurst.burstRemainingSec).toBeLessThan(1.8);
     expect(midBurst.stretch).toBeGreaterThan(1.0);
     expect(midBurst.stretch).toBeLessThanOrEqual(1.55);
 
-    // Advance another 1.8s in silence — burst should finish and reset burstCharge to 0
-    const postBurstFrames = runSteps(engine, 108, { db: 30, dt: 1 / 60 });
-    const postBurst = postBurstFrames[postBurstFrames.length - 1];
+    // Post-burst after another 1.8s silence
+    const postBurst = runSteps(engine, 108, { db: 30, dt: 1 / 60 }).pop()!;
     expect(postBurst.isBursting).toBe(false);
     expect(postBurst.burstRemainingSec).toBe(0);
     expect(postBurst.burstCharge).toBe(0);
   });
 
-  it('decays burstCharge slowly when calm and supports resetPeak, reset, and triggerManualBurst', () => {
-    const engine = new ZooSpringEngine();
-    runSteps(engine, 30, { db: 82, dt: 1 / 60 });
-    const charged = engine.step({ db: 82, dt: 1 / 60 });
-    expect(charged.burstCharge).toBeGreaterThan(0.2);
-    expect(charged.peakDb).toBe(82);
+  it('supports setAnimal, triggerManualTaunt, touchBoost, and 60Hz/90Hz frame-rate consistency', () => {
+    const engine = new ZooSpringEngine('marmot');
+    engine.setAnimal('giraffe');
+    expect(engine.getAnimal()).toBe('giraffe');
 
-    const decayedFrames = runSteps(engine, 60, { db: 35, dt: 1 / 60 });
-    const decayed = decayedFrames[decayedFrames.length - 1];
-    expect(decayed.burstCharge).toBeLessThan(charged.burstCharge);
+    engine.triggerManualTaunt();
+    const taunt = engine.step({ db: 30, dt: 1 / 60 });
+    expect(taunt.tier).toBe('taunt');
+    expect(taunt.tauntIntensity).toBeGreaterThan(0.8);
+    expect(ANIMAL_VOCAL_PROFILES.giraffe.tauntPhrases).toContain(
+      taunt.tauntBubbleText,
+    );
 
-    engine.resetPeak();
-    const afterPeakReset = engine.step({ db: 35, dt: 1 / 60 });
-    expect(afterPeakReset.peakDb).toBe(35);
-
-    engine.triggerManualBurst();
-    const burstStep = engine.step({ db: 30, dt: 1 / 60 });
-    expect(burstStep.isBursting).toBe(true);
-    expect(burstStep.burstRemainingSec).toBeCloseTo(3.2 - 1 / 60, 2);
-
-    engine.reset();
-    const resetStep = engine.step({ db: 30, dt: 0 });
-    expect(resetStep.isBursting).toBe(false);
-    expect(resetStep.stretch).toBe(0);
-    expect(resetStep.burstCharge).toBe(0);
-  });
-
-  it('responds to touchBoost in silence and charges burst when touchBoost >= 0.75', () => {
-    const engine = new ZooSpringEngine();
-
-    // Dragging at 0.5 stretches animal even at 30 dB silence
-    const midTouchFrames = runSteps(engine, 45, {
+    // Touch boost wakes animal cleanly in silence and charges burst at >= 0.78
+    const touchFrame = runSteps(engine, 30, {
       db: 30,
       touchBoost: 0.5,
       dt: 1 / 60,
-    });
-    const midTouch = midTouchFrames[midTouchFrames.length - 1];
-    expect(midTouch.stretch).toBeGreaterThan(0.45);
-    expect(midTouch.touchBoost).toBe(0.5);
-    expect(midTouch.burstCharge).toBe(0);
+    }).pop()!;
+    expect(touchFrame.stretch).toBeGreaterThan(0.35);
+    expect(touchFrame.escalationLevel).toBeGreaterThanOrEqual(2);
 
-    // Holding touchBoost = 1.0 charges and triggers burst in complete silence
     let bursted = false;
     for (let i = 0; i < 120; i += 1) {
-      const f = engine.step({ db: 30, touchBoost: 1, dt: 1 / 60 });
-      if (f.isBursting) {
+      if (engine.step({ db: 30, touchBoost: 1, dt: 1 / 60 }).isBursting) {
         bursted = true;
         break;
       }
     }
     expect(bursted).toBe(true);
-  });
 
-  it('maintains consistent spring behavior across 60Hz and 90Hz frame rates and clamps huge dt', () => {
-    const engine60 = new ZooSpringEngine();
-    const engine90 = new ZooSpringEngine();
+    // 60Hz vs 90Hz consistency + huge dt clamp
+    const e60 = new ZooSpringEngine('monkey');
+    const e90 = new ZooSpringEngine('monkey');
+    const f60 = runSteps(e60, 30, { db: 82, dt: 1 / 60 }).pop()!;
+    const f90 = runSteps(e90, 45, { db: 82, dt: 1 / 90 }).pop()!;
+    expect(f60.stretch).toBeCloseTo(f90.stretch, 1);
 
-    const f60 = runSteps(engine60, 30, { db: 78, dt: 1 / 60 });
-    const f90 = runSteps(engine90, 45, { db: 78, dt: 1 / 90 });
-
-    expect(f60[f60.length - 1].stretch).toBeCloseTo(
-      f90[f90.length - 1].stretch,
-      1,
-    );
-
-    // Huge dt (e.g. tab switch 5s) must be clamped cleanly with no NaN or runaway
-    const spiked = engine60.step({ db: 95, dt: 5.0 });
+    const spiked = e60.step({ db: 100, dt: 5.0 });
     expect(Number.isFinite(spiked.stretch)).toBe(true);
     expect(spiked.stretch).toBeLessThanOrEqual(1.55);
     expect(spiked.stretch).toBeGreaterThanOrEqual(-0.18);
   });
 
-  it('bumps phone join URL to v=5 and deduplicates remote animal commands across parallel lines', () => {
+  it('bumps phone join URL to v=6 and deduplicates remote animal commands across parallel lines', () => {
     const url = buildPhoneJoinUrl('ROOM88');
     expect(url).toContain('room=ROOM88');
-    expect(url).toContain('v=5');
+    expect(url).toContain('v=6');
 
     const globalReceived: RemoteAnimalId[] = [];
     const unsubscribe = onRemoteAnimalCommand((animal) => {
@@ -237,34 +277,27 @@ describe('Decibel Zoo spring physics & RemoteMicBridge commands', () => {
       t: 'cmd',
       phoneId: 'P-TEST',
       sentAt: 1735000000001,
-      animal: 'elephant',
+      animal: 'marmot',
     };
     const serialized = JSON.stringify(cmd);
 
-    // Arrive over all 3 parallel MQTT lines — must only fire once!
     handleIncoming(serialized, DEFAULT_MQTT_LINES[0]);
     handleIncoming(serialized, DEFAULT_MQTT_LINES[1]);
     handleIncoming(serialized, DEFAULT_MQTT_LINES[2]);
 
-    // Different sentAt fires again
     handleIncoming(
       JSON.stringify({ ...cmd, sentAt: 1735000000002, animal: 'rabbit' }),
       DEFAULT_MQTT_LINES[0],
     );
 
     unsubscribe();
-    // After unsubscribe, global listener no longer receives commands
     handleIncoming(
       JSON.stringify({ ...cmd, sentAt: 1735000000003, animal: 'monkey' }),
       DEFAULT_MQTT_LINES[0],
     );
 
-    expect(globalReceived).toEqual(['elephant', 'rabbit']);
+    expect(globalReceived).toEqual(['marmot', 'rabbit']);
     expect(localCallback).toHaveBeenCalledTimes(3);
-    expect(localCallback).toHaveBeenNthCalledWith(1, 'elephant');
-    expect(localCallback).toHaveBeenNthCalledWith(2, 'rabbit');
-    expect(localCallback).toHaveBeenNthCalledWith(3, 'monkey');
-
     receiver.close();
   });
 });

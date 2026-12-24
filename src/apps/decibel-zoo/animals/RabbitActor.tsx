@@ -32,7 +32,10 @@ export interface ActorFrameSnapshot {
   jitter: number;
   burstCharge: number;
   isBursting: boolean;
-  tier: 'calm' | 'talk' | 'shout' | 'burst';
+  tier: 'calm' | 'taunt' | 'talk' | 'shout' | 'burst';
+  tauntIntensity?: number;
+  escalationLevel?: 0 | 1 | 2 | 3 | 4;
+  tauntBubbleText?: string | null;
   egg?: AnimalEasterEggFrame;
 }
 
@@ -146,6 +149,7 @@ export function RabbitActor({
     boopSquishX: 1,
     boopSquishY: 1,
     boopLift: 0,
+    tauntBlend: 0,
     wasSleeping: false,
     startleTimer: 0,
   });
@@ -206,12 +210,33 @@ export function RabbitActor({
     const stretch = Math.max(0, Math.min(1.4, snap.stretch));
     const jitter = Math.max(0, Math.min(2, snap.jitter));
     const isBursting = snap.isBursting;
-    const isShout = snap.tier === 'shout' || isBursting;
 
     const egg = snap.egg;
     const activeEgg = egg?.activeEgg ?? null;
     const eggPhase = egg?.eggPhase ?? 'idle';
     const eggProgress = Math.max(0, Math.min(1, egg?.eggProgress ?? 0));
+
+    const rawTaunt = !activeEgg
+      ? Math.max(0, Math.min(1, snap.tauntIntensity ?? (snap.tier === 'taunt' ? 1 : 0)))
+      : 0;
+    const isTaunt = rawTaunt > 0.12 && !activeEgg;
+
+    // 4-stage progressive escalation level (0=calm/taunt, 1=half-lift ears, 2=upright 1.7x, 3=taffy+3.1x antenna, 4=helicopter)
+    const level: 0 | 1 | 2 | 3 | 4 = isBursting
+      ? 4
+      : isTaunt
+        ? 0
+        : (snap.escalationLevel ??
+          (snap.tier === 'burst'
+            ? 4
+            : snap.tier === 'shout'
+              ? stretch >= 0.65
+                ? 3
+                : 2
+              : snap.tier === 'talk'
+                ? 1
+                : 0));
+    const isHighRoar = level >= 3;
 
     // Startled jump if sleep bubble is interrupted into burst/shout/poke
     const isSleeping = activeEgg === 'pat-sleep-bubble';
@@ -229,15 +254,16 @@ export function RabbitActor({
     const startleU = state.startleTimer > 0 ? 1 - state.startleTimer / 0.52 : 0;
     const startleJump = state.startleTimer > 0 ? Math.sin(startleU * Math.PI) * 0.98 : 0;
 
-    // Smooth egg blend states
+    // Smooth egg & taunt blend states
     const blendRate = Math.min(1, dt * 11);
     state.tickleBlend += ((activeEgg === 'tickle-laugh' ? 1 : 0) - state.tickleBlend) * blendRate;
     state.discoBlend += ((activeEgg === 'three-finger-disco' ? 1 : 0) - state.discoBlend) * blendRate;
     state.sleepBlend += ((isSleeping ? 1 : 0) - state.sleepBlend) * Math.min(1, dt * 7);
     state.dizzyBlend += ((activeEgg === 'dizzy-spin' ? 1 : 0) - state.dizzyBlend) * blendRate;
+    state.tauntBlend += ((isTaunt ? rawTaunt : 0) - state.tauntBlend) * Math.min(1, dt * 12);
 
-    // Shout taffy face stretch blend (vertical elastic stretch during shout!)
-    const tgtTaffy = snap.tier === 'shout' && !isBursting ? Math.min(1, 0.5 + stretch * 0.55) : 0;
+    // Taffy face stretch ONLY at Lv.3 heavy roar (normal round face in calm, taunt, Lv.1, mild at Lv.2!)
+    const tgtTaffy = level === 3 ? 1.0 : level === 2 ? 0.14 : 0;
     state.taffyBlend += (tgtTaffy - state.taffyBlend) * Math.min(1, dt * 14);
 
     // Dodge-poke targets
@@ -313,33 +339,47 @@ export function RabbitActor({
       }
     }
 
-    // Spring-driven twin-tail ear stretch:
-    // Calm = soft long drooping twin-tail ears (1.05x, tilt ~2.08 rad)
-    // Shout = snap straight skyward (tilt ~0.08 rad) stretching 2.6x tall!
-    // Burst = twist & spin horizontally like helicopter blades (tilt ~1.44 rad, 1.78x)!
-    const targetEarStretch = isBursting
-      ? 1.78
-      : 1.02 + stretch * 1.55 + startleJump * 0.55;
+    // Spring-driven progressive ear stretch & tilt:
+    // Calm / Taunt (Lv.0) = soft long drooping twin-tail ears (1.02x, tilt 2.38 rad)
+    // Lv.1 = ears lift halfway (~45 deg -> tilt 0.85 rad, 1.18x) trembling lightly
+    // Lv.2 = both ears snap upright (tilt 0.12 rad, 1.72x)
+    // Lv.3 = rigid vibrating antenna ears (tilt 0.06 rad, 3.1x!)
+    // Lv.4 (Burst) = twin helicopter propeller blades (tilt 1.44 rad, 1.82x) lifting airborne!
+    const targetEarStretch =
+      level === 4
+        ? 1.82
+        : level === 3
+          ? 3.1
+          : level === 2
+            ? 1.72
+            : level === 1
+              ? 1.18
+              : 1.02 + startleJump * 0.55;
     const earAcc = (targetEarStretch - state.earStretch) * 98 - state.earVel * 7.6;
     state.earVel += earAcc * dt;
     state.earStretch = Math.max(0.85, state.earStretch + state.earVel * dt);
 
-    const targetHeli = isBursting ? 1 : 0;
+    const targetHeli = level === 4 ? 1 : 0;
     state.helicopterBlend += (targetHeli - state.helicopterBlend) * Math.min(1, dt * 11);
 
-    // Droop soft twin-tails in calm (2.38 rad -> hanging neatly beside chubby cheeks!), snap straight up on shout/startle (0.08 rad)
     const sleepExtraDroop = state.sleepBlend * 0.24;
     const nonBurstTilt =
       startleJump > 0.1
         ? 0.08
-        : Math.max(0.08, 2.38 - stretch * 2.32) + sleepExtraDroop;
+        : level === 3
+          ? 0.06
+          : level === 2
+            ? 0.12
+            : level === 1
+              ? 0.85
+              : 2.38 + sleepExtraDroop;
     const boopEarSplay =
       activeEgg === 'boop-boing' && eggPhase === 'windup' ? 1.55 : nonBurstTilt;
     const targetTilt =
       boopEarSplay * (1 - state.helicopterBlend) + 1.44 * state.helicopterBlend;
     state.earTilt += (targetTilt - state.earTilt) * Math.min(1, dt * 13);
 
-    // Helicopter rotor spin & airborne lift (+1.28u!)
+    // Helicopter rotor spin & airborne lift (+1.28u at Lv.4; bounce at Lv.3)
     if (state.helicopterBlend > 0.02) {
       state.rotorSpin += dt * (30 * state.helicopterBlend);
     } else {
@@ -347,11 +387,12 @@ export function RabbitActor({
       state.rotorSpin *= Math.max(0, 1 - dt * 10);
     }
 
-    const targetLift = isBursting
-      ? 1.28 + Math.sin(state.time * 9.5) * 0.18
-      : snap.tier === 'shout'
-        ? Math.abs(Math.sin(state.time * 13)) * 0.24
-        : 0;
+    const targetLift =
+      level === 4
+        ? 1.28 + Math.sin(state.time * 9.5) * 0.18
+        : level === 3
+          ? Math.abs(Math.sin(state.time * 13)) * 0.22
+          : 0;
     state.hoverLift += (targetLift - state.hoverLift) * Math.min(1, dt * 9.5);
 
     // Dizzy figure-8, Disco 132BPM groove, Tickle sideways roll
@@ -416,7 +457,8 @@ export function RabbitActor({
         snap.tier === 'calm' && !activeEgg
           ? Math.sin(state.time * 1.2) * 0.065
           : 0;
-      const headJitter = isShout ? Math.sin(state.time * 54) * (0.03 + jitter * 0.025) : 0;
+      const tauntTilt = state.tauntBlend * (-0.14 + Math.sin(state.time * 3.8) * 0.04);
+      const headJitter = isHighRoar ? Math.sin(state.time * 54) * (0.03 + jitter * 0.025) : 0;
       const discoHeadBob = -state.discoBlend * Math.abs(Math.sin(discoBeat)) * 0.14;
       const tickleShake = state.tickleBlend * Math.sin(state.time * 32) * 0.18;
 
@@ -427,7 +469,7 @@ export function RabbitActor({
       const headY =
         3.2 +
         calmBob +
-        stretch * 0.14 +
+        (level >= 2 ? stretch * 0.12 : 0) +
         state.taffyBlend * 0.18 +
         state.dodgeY * 0.65 +
         sneezeHeadY +
@@ -451,6 +493,7 @@ export function RabbitActor({
       }
       headRef.current.rotation.z =
         calmTilt +
+        tauntTilt +
         state.dodgeTilt * 0.88 +
         sneezeTilt +
         tickleShake -
@@ -464,29 +507,31 @@ export function RabbitActor({
       );
     }
 
-    // Cute calm nose twitch!
+    // Cute calm nose twitch + cheeky taunt nose twitch!
     if (noseRef.current) {
-      const twitchBurst = Math.sin(state.time * 2.1) > 0.82 ? Math.sin(state.time * 32) : 0;
-      noseRef.current.position.set(0, -0.08 + twitchBurst * 0.022, 0.14);
+      const calmTwitch = Math.sin(state.time * 2.1) > 0.82 ? Math.sin(state.time * 32) : 0;
+      const tauntTwitch = state.tauntBlend * Math.sin(state.time * 26) * 1.15;
+      const twitchBurst = calmTwitch + tauntTwitch;
+      noseRef.current.position.set(0, -0.08 + twitchBurst * 0.024, 0.14);
       noseRef.current.scale.set(1 + twitchBurst * 0.08, 1 - twitchBurst * 0.06, 1);
     }
 
-    // Chattering buck teeth during shout (and cute tiny peek beneath the ω mouth in calm!)
+    // Chattering buck teeth at Lv.3 heavy roar (calm tiny peek in Lv.0/1/2, hidden in burst/sleep/taunt!)
     if (buckTeethRef.current) {
-      const showTeeth = !isBursting && activeEgg !== 'pat-sleep-bubble';
+      const showTeeth = level !== 4 && !isSleeping && state.tauntBlend < 0.35;
       buckTeethRef.current.visible = showTeeth;
-      const chatter =
-        snap.tier === 'shout'
-          ? Math.sin(state.time * 58) * 0.065
-          : 0;
-      const teethY = snap.tier === 'shout' ? -0.22 + chatter : -0.42;
-      const teethZ = snap.tier === 'shout' ? 0.24 : 0.19;
-      const teethScale = snap.tier === 'shout' ? 1.32 : 0.72;
+      const isChattering = level === 3;
+      const chatter = isChattering ? Math.sin(state.time * 58) * 0.068 : 0;
+      const teethY = isChattering ? -0.22 + chatter : -0.42;
+      const teethZ = isChattering ? 0.24 : 0.19;
+      const teethScale = isChattering ? 1.35 : 0.72;
       buckTeethRef.current.position.set(0, teethY, teethZ);
       buckTeethRef.current.scale.set(teethScale, teethScale * (1 + state.taffyBlend * 0.25), 1);
     }
 
-    // Twin long ears: soft drooping twin-tails -> straight skyward shout -> helicopter blades!
+    // Twin long ears:
+    // Taunt = left ear lazily drooped while RIGHT ear alone flicks cheekily twice (单耳勾挑挑衅)!
+    // Lv.1 = half-lifted trembling; Lv.2 = upright; Lv.3 = rigid 3.1x vibrating antennae; Lv.4 = helicopter!
     if (rotorHubRef.current) {
       rotorHubRef.current.rotation.y = state.rotorSpin;
     }
@@ -496,21 +541,48 @@ export function RabbitActor({
         ? Math.sin(state.time * 24) * 0.14
         : 0;
     const tremble =
-      (snap.tier === 'shout' || stretch > 0.45) && !isBursting
-        ? Math.sin(state.time * 62) * (0.08 + jitter * 0.08)
-        : Math.sin(state.time * 2.2) * 0.05;
+      level === 3
+        ? Math.sin(state.time * 66) * (0.09 + jitter * 0.08)
+        : level === 2
+          ? Math.sin(state.time * 42) * 0.05
+          : level === 1
+            ? Math.sin(state.time * 34) * 0.075
+            : Math.sin(state.time * 2.2) * 0.045;
+
+    // Periodic cheeky double-flick on right ear during taunt!
+    const flickCycle = (state.time * 0.85) % 1;
+    const flickPulse =
+      flickCycle < 0.2
+        ? Math.sin((flickCycle / 0.2) * Math.PI)
+        : flickCycle >= 0.24 && flickCycle < 0.44
+          ? Math.sin(((flickCycle - 0.24) / 0.2) * Math.PI)
+          : 0;
+    const tauntRightFlick = state.tauntBlend * flickPulse * 1.02;
+    const tauntLeftDroop = state.tauntBlend * 0.16;
+
     const discoEarBounce = state.discoBlend * Math.sin(discoBeat) * 0.32;
     const dizzyEarFlop = state.dizzyBlend * Math.sin(state.time * 4.8) * 0.4;
-    const earWidthComp = Math.max(0.76, 1 - (state.earStretch - 1) * 0.08);
+    const earWidthComp = Math.max(0.72, 1 - (state.earStretch - 1) * 0.08);
 
     if (leftEarRef.current) {
       leftEarRef.current.rotation.z =
-        state.earTilt + tremble + calmEarTwitch + discoEarBounce + dizzyEarFlop - state.dodgeTilt * 0.3;
+        state.earTilt +
+        tauntLeftDroop +
+        tremble +
+        calmEarTwitch +
+        discoEarBounce +
+        dizzyEarFlop -
+        state.dodgeTilt * 0.3;
       leftEarRef.current.scale.set(earWidthComp, state.earStretch, 1);
     }
     if (rightEarRef.current) {
       rightEarRef.current.rotation.z =
-        -state.earTilt - tremble * 1.05 - discoEarBounce + dizzyEarFlop - state.dodgeTilt * 0.3;
+        -state.earTilt +
+        tauntRightFlick -
+        tremble * 1.05 -
+        discoEarBounce +
+        dizzyEarFlop -
+        state.dodgeTilt * 0.3;
       rightEarRef.current.scale.set(earWidthComp, state.earStretch, 1);
     }
 

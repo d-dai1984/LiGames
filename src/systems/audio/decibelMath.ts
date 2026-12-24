@@ -65,8 +65,11 @@ export function rmsToDisplayDecibels(rms: number, noiseFloor = 0.015): number {
     const ratio = (currentDbfs - -85) / Math.max(1, floorDbfs - -85);
     displayDb = 30 + Math.max(0, Math.min(1, ratio)) * 12;
   } else {
-    const ratio = (currentDbfs - floorDbfs) / Math.max(1, -2 - floorDbfs);
-    displayDb = 42 + Math.max(0, Math.min(1, ratio)) * 68;
+    const ratio = Math.max(
+      0,
+      Math.min(1, (currentDbfs - floorDbfs) / Math.max(1, -2 - floorDbfs)),
+    );
+    displayDb = 42 + Math.pow(ratio, 1.4) * 68;
   }
 
   const clamped = Math.max(30, Math.min(110, displayDb));

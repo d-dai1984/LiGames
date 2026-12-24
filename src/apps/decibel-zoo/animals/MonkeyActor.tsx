@@ -32,7 +32,10 @@ export interface ActorFrameSnapshot {
   jitter: number;
   burstCharge: number;
   isBursting: boolean;
-  tier: 'calm' | 'talk' | 'shout' | 'burst';
+  tier: 'calm' | 'taunt' | 'talk' | 'shout' | 'burst';
+  tauntIntensity?: number;
+  escalationLevel?: 0 | 1 | 2 | 3 | 4;
+  tauntBubbleText?: string | null;
   egg?: AnimalEasterEggFrame;
 }
 
@@ -224,6 +227,9 @@ export function MonkeyActor({
     boopSquishX: number;
     boopSquishY: number;
     boopLift: number;
+    tauntBlend: number;
+    lv1Blend: number;
+    lv2Blend: number;
     wasSleeping: boolean;
     startleTimer: number;
     steam: SteamPuff[];
@@ -248,6 +254,9 @@ export function MonkeyActor({
     boopSquishX: 1,
     boopSquishY: 1,
     boopLift: 0,
+    tauntBlend: 0,
+    lv1Blend: 0,
+    lv2Blend: 0,
     wasSleeping: false,
     startleTimer: 0,
     steam: Array.from({ length: STEAM_COUNT }, () => ({
@@ -340,12 +349,34 @@ export function MonkeyActor({
     const stretch = Math.max(0, Math.min(1.4, snap.stretch));
     const jitter = Math.max(0, Math.min(2, snap.jitter));
     const isBursting = snap.isBursting;
-    const isShout = snap.tier === 'shout' || isBursting;
 
     const egg = snap.egg;
     const activeEgg = egg?.activeEgg ?? null;
     const eggPhase = egg?.eggPhase ?? 'idle';
     const eggProgress = Math.max(0, Math.min(1, egg?.eggProgress ?? 0));
+
+    const rawTaunt = !activeEgg
+      ? Math.max(0, Math.min(1, snap.tauntIntensity ?? (snap.tier === 'taunt' ? 1 : 0)))
+      : 0;
+    const isTaunt = rawTaunt > 0.12 && !activeEgg;
+
+    // 4-stage progressive escalation level:
+    // 0=calm/taunt, 1=drop hand + 1.22x ears, 2=1.85x pinkish ears + hands rising, 3=The Scream + 3.0x red radar, 4=steam + hula!
+    const level: 0 | 1 | 2 | 3 | 4 = isBursting
+      ? 4
+      : isTaunt
+        ? 0
+        : (snap.escalationLevel ??
+          (snap.tier === 'burst'
+            ? 4
+            : snap.tier === 'shout'
+              ? stretch >= 0.65
+                ? 3
+                : 2
+              : snap.tier === 'talk'
+                ? 1
+                : 0));
+    const isHighRoar = level >= 3;
 
     // Startled jump if sleep bubble is interrupted into burst/shout/poke
     const isSleeping = activeEgg === 'pat-sleep-bubble';
@@ -363,19 +394,22 @@ export function MonkeyActor({
     const startleU = state.startleTimer > 0 ? 1 - state.startleTimer / 0.52 : 0;
     const startleJump = state.startleTimer > 0 ? Math.sin(startleU * Math.PI) * 0.96 : 0;
 
-    // Smooth blends for Scream pose, Hula dance, and 8 Easter Eggs
+    // Smooth blends for Taunt, Lv.1, Lv.2, Scream (Lv.3/4), Hula (Lv.4), and 8 Easter Eggs
     const blendRate = Math.min(1, dt * 11);
     state.tickleBlend += ((activeEgg === 'tickle-laugh' ? 1 : 0) - state.tickleBlend) * blendRate;
     state.discoBlend += ((activeEgg === 'three-finger-disco' ? 1 : 0) - state.discoBlend) * blendRate;
     state.sleepBlend += ((isSleeping ? 1 : 0) - state.sleepBlend) * Math.min(1, dt * 7);
     state.dizzyBlend += ((activeEgg === 'dizzy-spin' ? 1 : 0) - state.dizzyBlend) * blendRate;
+    state.tauntBlend += ((isTaunt ? rawTaunt : 0) - state.tauntBlend) * Math.min(1, dt * 12);
+    state.lv1Blend += ((level === 1 && !activeEgg ? 1 : 0) - state.lv1Blend) * blendRate;
+    state.lv2Blend += ((level === 2 && !activeEgg ? 1 : 0) - state.lv2Blend) * blendRate;
 
     const tgtScream =
-      (isShout || stretch > 0.55) && activeEgg !== 'tickle-laugh' && activeEgg !== 'three-finger-disco'
-        ? Math.min(1, isBursting ? 1 : Math.max(0.75, stretch))
+      level >= 3 && activeEgg !== 'tickle-laugh' && activeEgg !== 'three-finger-disco'
+        ? 1.0
         : 0;
     state.screamBlend += (tgtScream - state.screamBlend) * Math.min(1, dt * 14);
-    state.hulaBlend += ((isBursting ? 1 : 0) - state.hulaBlend) * Math.min(1, dt * 11);
+    state.hulaBlend += ((level === 4 ? 1 : 0) - state.hulaBlend) * Math.min(1, dt * 11);
 
     // Dodge-poke targets
     const dodgeRate = Math.min(1, dt * 22);
@@ -465,13 +499,28 @@ export function MonkeyActor({
       state.sneezeSteamed = false;
     }
 
-    // Oversized Round Ears inflate 2.5x - 3.6x into giant glowing red radar balloons!
-    const targetInflation = 1.0 + stretch * 1.85 + (isBursting ? 0.72 : 0) + startleJump * 0.35;
+    // Progressive Oversized Round Ears:
+    // Calm / Taunt (Lv.0) = 1.0x normal cocoa/tan (ZERO inflation!)
+    // Lv.1 = slight 1.22x puff
+    // Lv.2 = 1.85x pinkish ears
+    // Lv.3 = 3.0x glowing red radar balloons
+    // Lv.4 = 3.45x max glowing red radar balloons + steam!
+    const targetInflation = isTaunt
+      ? 1.0
+      : level === 4
+        ? 3.45
+        : level === 3
+          ? 3.0
+          : level === 2
+            ? 1.85
+            : level === 1
+              ? 1.22
+              : 1.0 + startleJump * 0.35;
     const acc = (targetInflation - state.earInflation) * 96 - state.earVel * 7.2;
     state.earVel += acc * dt;
     state.earInflation = Math.max(0.88, state.earInflation + state.earVel * dt);
 
-    const balloonPulse = isShout ? Math.sin(state.time * 34) * (0.09 + jitter * 0.07) : 0;
+    const balloonPulse = isHighRoar ? Math.sin(state.time * 34) * (0.09 + jitter * 0.07) : 0;
     const sleepEarShrink = 1 - state.sleepBlend * 0.14;
     const earScale = (state.earInflation + balloonPulse) * sleepEarShrink;
 
@@ -492,11 +541,16 @@ export function MonkeyActor({
       rightEarRef.current.scale.set(earScale, earScale * (1 - balloonPulse * 0.35), 1);
     }
 
-    // Blush ears into glowing bright-red radar balloons!
-    const redness = Math.max(
-      0,
-      Math.min(1, (state.earInflation - 1.12) / 1.45 + (isBursting ? 0.4 : 0)),
-    );
+    // Blush ears progressively: 0 at Lv.0/Taunt/Lv.1 -> pinkish (~0.45) at Lv.2 -> full glowing red (1.0) at Lv.3/4!
+    const redness = isTaunt
+      ? 0
+      : level === 4
+        ? 1.0
+        : level === 3
+          ? 0.95
+          : level === 2
+            ? 0.45
+            : 0;
     cols.scratchOuter.copy(cols.cocoa).lerp(cols.redOuter, redness);
     cols.scratchInner.copy(cols.tan).lerp(cols.redInner, redness);
 
@@ -513,8 +567,8 @@ export function MonkeyActor({
       rightInnerEarMatRef.current.color.copy(cols.scratchInner);
     }
 
-    // Pulsing red radar wave rings radiating from both giant red balloon ears!
-    const showRadar = redness > 0.35;
+    // Pulsing red radar wave rings radiating ONLY at Lv.3 / Lv.4!
+    const showRadar = level >= 3 && !isTaunt;
     for (let i = 0; i < RADAR_RING_COUNT; i += 1) {
       const ring = radarRingRefs.current[i];
       const mat = radarMatRefs.current[i];
@@ -552,7 +606,7 @@ export function MonkeyActor({
 
     const hulaBounce =
       state.hulaBlend * Math.abs(Math.sin(state.time * 18)) * 0.26 +
-      (snap.tier === 'shout' && !isBursting ? Math.abs(Math.sin(state.time * 12)) * 0.12 : 0);
+      (level === 3 ? Math.abs(Math.sin(state.time * 12)) * 0.12 : 0);
 
     const totalLift = hulaBounce + state.boopLift + sneezeRecoilY + startleJump + discoBounce;
     const actorPosX =
@@ -591,33 +645,38 @@ export function MonkeyActor({
     }
 
     // Big adorable chibi head at local y = 3.20 (world y = 2.0 in calm!)
-    // On Shout/Burst: squeezed narrow into Edvard Munch's *The Scream* peanut-head with jaw dropping toward belly!
+    // Taunt: leans curiously toward cupped right ear ("啊？大点声听不见~")!
+    // Lv.3/4: squeezed narrow into Edvard Munch's *The Scream* peanut-head with jaw dropping toward belly!
     const calmBob = Math.sin(state.time * (state.sleepBlend > 0.4 ? 1.4 : 2.6)) * 0.028;
-    const headShake = isShout ? Math.sin(state.time * 56) * (0.04 + jitter * 0.03) : 0;
+    const headShake = isHighRoar ? Math.sin(state.time * 56) * (0.04 + jitter * 0.03) : 0;
     const discoHeadBob = -state.discoBlend * Math.abs(Math.sin(discoBeat)) * 0.14;
-    const headPosX = headShake + state.dodgeX * 0.85 + sneezeHeadX - hulaSwayX * 0.22;
+    const headPosX =
+      headShake + state.dodgeX * 0.85 + sneezeHeadX - hulaSwayX * 0.22 + state.tauntBlend * -0.14;
     const headPosY =
       3.2 +
       calmBob +
       state.dodgeY * 0.65 +
       sneezeHeadY +
       discoHeadBob -
-      state.sleepBlend * 0.06;
+      state.sleepBlend * 0.06 -
+      state.tauntBlend * 0.05;
 
     if (headRef.current) {
-      // Signature cute innocent head tilt toward its resting cheek-hand in calm!
       const calmTilt =
         (snap.tier === 'calm' && !activeEgg ? -0.11 + Math.sin(state.time * 1.1) * 0.045 : 0) +
         state.sleepBlend * -0.14;
+      const tauntTilt = state.tauntBlend * (-0.18 + Math.sin(state.time * 3.5) * 0.04);
       const tickleShake = state.tickleBlend * Math.sin(state.time * 32) * 0.18;
 
-      // Edvard Munch *The Scream* narrow vertical peanut-head squeeze!
-      const screamScaleX = 1 - state.screamBlend * 0.26;
-      const screamScaleY = 1 + state.screamBlend * 0.34;
+      // Edvard Munch *The Scream* narrow vertical peanut-head squeeze at Lv.3/4!
+      const screamScaleX = 1 - state.screamBlend * 0.26 - state.lv2Blend * 0.05;
+      const screamScaleY = 1 + state.screamBlend * 0.34 + state.lv2Blend * 0.07;
+      const tauntLeanIn = 1 + state.tauntBlend * 0.05;
 
-      headRef.current.position.set(headPosX, headPosY, 0.18);
+      headRef.current.position.set(headPosX, headPosY, 0.18 + state.tauntBlend * 0.08);
       headRef.current.rotation.z =
         calmTilt +
+        tauntTilt +
         state.dodgeTilt * 0.86 +
         sneezeTilt +
         tickleShake -
@@ -625,8 +684,8 @@ export function MonkeyActor({
         state.dizzyBlend * Math.sin(state.time * 4.2 - 0.5) * 0.25 +
         state.hulaBlend * Math.sin(state.time * 20) * 0.12;
       headRef.current.scale.set(
-        screamScaleX * state.squashX * sneezeScaleX,
-        screamScaleY * state.squashY * sneezeScaleY,
+        screamScaleX * tauntLeanIn * state.squashX * sneezeScaleX,
+        screamScaleY * tauntLeanIn * state.squashY * sneezeScaleY,
         1,
       );
     }
@@ -660,19 +719,38 @@ export function MonkeyActor({
     }
 
     // Arms & Hands:
-    // - Calm / Sleep: RIGHT little hand rests innocently up near its cheek (+2.86 rad!), LEFT hand relaxed (-0.28 rad)
-    // - Shout / Burst (*The Scream*): BOTH hands slap tightly onto its cheeks (-3.18 / +3.18 rad) shaking violently!
-    // - Tickle-laugh: BOTH hands clutch its tan belly!
-    // - Three-finger-disco: alternating Saturday Night Fever disco pumps!
-    // - Dodge-poke: both arms flare out in ninja surprise!
+    // - Calm / Sleep: RIGHT hand rests innocently near cheek (+2.86), LEFT hand relaxed (-0.26)
+    // - Taunt: RIGHT hand cups right behind right ear (+2.74 listening!), LEFT hand lazily scratches belly (+0.72)!
+    // - Lv.1: drops hand down alertly (-0.38 / +0.42)
+    // - Lv.2: both hands rise halfway toward face (-2.05 / +2.05)
+    // - Lv.3 / Lv.4 (*The Scream*): BOTH hands slap tightly onto cheeks (-3.18 / +3.18) shaking violently!
+    // - Tickle-laugh: BOTH hands clutch belly!
+    // - Three-finger-disco: Saturday Night Fever alternating pumps!
     const calmPoseWeight = Math.max(
       0,
-      1 - state.screamBlend - state.tickleBlend - state.discoBlend - state.dizzyBlend,
+      1 -
+        state.tauntBlend -
+        state.lv1Blend -
+        state.lv2Blend -
+        state.screamBlend -
+        state.tickleBlend -
+        state.discoBlend -
+        state.dizzyBlend,
     );
     const screamVib = state.screamBlend * Math.sin(state.time * 48) * 0.1;
 
     const calmLeftRot = -0.26 + Math.sin(state.time * 2.2) * 0.05;
     const calmRightRot = 2.86 + Math.sin(state.time * 2.2) * 0.04;
+
+    // Taunt: left hand lazily scratches belly, right hand cups behind right ear ("啊？听不见~")!
+    const tauntLeftRot = 0.72 + Math.sin(state.time * 10.5) * 0.16;
+    const tauntRightRot = 2.74 + Math.sin(state.time * 6.5) * 0.08;
+
+    const lv1LeftRot = -0.38 + Math.sin(state.time * 12) * 0.08;
+    const lv1RightRot = 0.42 - Math.sin(state.time * 12) * 0.08;
+
+    const lv2LeftRot = -2.08 + Math.sin(state.time * 20) * 0.14;
+    const lv2RightRot = 2.08 - Math.sin(state.time * 20) * 0.14;
 
     const screamLeftRot = -3.18 + screamVib;
     const screamRightRot = 3.18 - screamVib;
@@ -690,6 +768,9 @@ export function MonkeyActor({
 
     const finalLeftRot =
       calmLeftRot * calmPoseWeight +
+      tauntLeftRot * state.tauntBlend +
+      lv1LeftRot * state.lv1Blend +
+      lv2LeftRot * state.lv2Blend +
       screamLeftRot * state.screamBlend +
       tickleLeftRot * state.tickleBlend +
       discoLeftRot * state.discoBlend +
@@ -698,16 +779,25 @@ export function MonkeyActor({
 
     const finalRightRot =
       calmRightRot * calmPoseWeight +
+      tauntRightRot * state.tauntBlend +
+      lv1RightRot * state.lv1Blend +
+      lv2RightRot * state.lv2Blend +
       screamRightRot * state.screamBlend +
       tickleRightRot * state.tickleBlend +
       discoRightRot * state.discoBlend +
       dizzyRightRot * state.dizzyBlend +
       (dodgeFlare > 0 ? -1.4 : 0);
 
-    // Bring arms forward in Z when touching cheek (calm right hand & Scream both hands!)
-    const leftArmZ = 0.06 + state.screamBlend * 0.34 + state.tickleBlend * 0.16;
+    // Z layering: bring paws cleanly in front for cheek-rest, belly-scratch, ear-cup, and Scream cheek-slap!
+    const leftArmZ =
+      0.06 +
+      state.screamBlend * 0.34 +
+      state.tickleBlend * 0.16 +
+      state.tauntBlend * 0.2;
     const rightArmZ =
-      0.06 + Math.max(calmPoseWeight * 0.32, state.screamBlend * 0.34) + state.tickleBlend * 0.16;
+      0.06 +
+      Math.max(calmPoseWeight * 0.32, state.screamBlend * 0.34, state.tauntBlend * 0.28) +
+      state.tickleBlend * 0.16;
 
     if (leftArmRef.current) {
       leftArmRef.current.position.set(
@@ -719,8 +809,8 @@ export function MonkeyActor({
     }
     if (rightArmRef.current) {
       rightArmRef.current.position.set(
-        0.76 - state.screamBlend * 0.12 - hulaSwayX * 0.55,
-        0.42,
+        0.76 - state.screamBlend * 0.12 + state.tauntBlend * 0.16 - hulaSwayX * 0.55,
+        0.42 + state.tauntBlend * 0.2,
         rightArmZ,
       );
       rightArmRef.current.rotation.z = finalRightRot - hulaTiltZ;
@@ -747,9 +837,9 @@ export function MonkeyActor({
         (0.14 + stretch * 0.28 + state.hulaBlend * 0.35);
     }
 
-    // Cartoon White Steam Puffs blasting from head & giant red balloon ears during isBursting!
+    // Cartoon White Steam Puffs blast during Lv.4 Burst (and light puffs at peak Lv.3) — zero in calm/taunt/Lv.1/Lv.2!
     state.steamCooldown -= dt;
-    if (isBursting && state.steamCooldown <= 0) {
+    if (level === 4 && state.steamCooldown <= 0) {
       spawnSteamPuff(
         (nextRand() - 0.5) * 0.55,
         4.35,
@@ -766,7 +856,7 @@ export function MonkeyActor({
         0.68 + nextRand() * 0.45,
       );
       state.steamCooldown = 0.085;
-    } else if (snap.tier === 'shout' && stretch > 0.65 && state.steamCooldown <= 0) {
+    } else if (level === 3 && state.steamCooldown <= 0) {
       spawnSteamPuff(
         (nextRand() - 0.5) * 0.5,
         4.25,
@@ -774,7 +864,7 @@ export function MonkeyActor({
         2.1 + nextRand() * 0.9,
         0.58 + nextRand() * 0.38,
       );
-      state.steamCooldown = 0.2;
+      state.steamCooldown = 0.22;
     }
 
     for (let i = 0; i < STEAM_COUNT; i += 1) {

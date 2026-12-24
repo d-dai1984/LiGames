@@ -32,7 +32,10 @@ export interface ActorFrameSnapshot {
   jitter: number;
   burstCharge: number;
   isBursting: boolean;
-  tier: 'calm' | 'talk' | 'shout' | 'burst';
+  tier: 'calm' | 'taunt' | 'talk' | 'shout' | 'burst';
+  tauntIntensity?: number;
+  escalationLevel?: 0 | 1 | 2 | 3 | 4;
+  tauntBubbleText?: string | null;
   egg?: AnimalEasterEggFrame;
 }
 
@@ -181,6 +184,7 @@ export function ElephantActor({
     boopSquishX: number;
     boopSquishY: number;
     boopLift: number;
+    tauntBlend: number;
     wasSleeping: boolean;
     startleTimer: number;
     particles: TrunkParticle[];
@@ -204,6 +208,7 @@ export function ElephantActor({
     boopSquishX: 1,
     boopSquishY: 1,
     boopLift: 0,
+    tauntBlend: 0,
     wasSleeping: false,
     startleTimer: 0,
     particles: Array.from({ length: BLAST_PARTICLE_COUNT }, () => ({
@@ -322,12 +327,32 @@ export function ElephantActor({
     const stretch = Math.max(0, Math.min(1.4, snap.stretch));
     const jitter = Math.max(0, Math.min(2, snap.jitter));
     const isBursting = snap.isBursting;
-    const isShout = snap.tier === 'shout' || isBursting;
 
     const egg = snap.egg;
     const activeEgg = egg?.activeEgg ?? null;
     const eggPhase = egg?.eggPhase ?? 'idle';
     const eggProgress = Math.max(0, Math.min(1, egg?.eggProgress ?? 0));
+
+    const rawTaunt = !activeEgg
+      ? Math.max(0, Math.min(1, snap.tauntIntensity ?? (snap.tier === 'taunt' ? 1 : 0)))
+      : 0;
+    const isTaunt = rawTaunt > 0.12 && !activeEgg;
+
+    // 4-stage progressive escalation level (0=calm/taunt, 1=half uncurl puff, 2=waving 1.7x + ear flap, 3=S-firehose blast, 4=1-leg recoil)
+    const level: 0 | 1 | 2 | 3 | 4 = isBursting
+      ? 4
+      : isTaunt
+        ? 0
+        : (snap.escalationLevel ??
+          (snap.tier === 'burst'
+            ? 4
+            : snap.tier === 'shout'
+              ? stretch >= 0.65
+                ? 3
+                : 2
+              : snap.tier === 'talk'
+                ? 1
+                : 0));
 
     // Startled jump if sleep bubble is interrupted into burst/shout/poke
     const isSleeping = activeEgg === 'pat-sleep-bubble';
@@ -345,13 +370,14 @@ export function ElephantActor({
     const startleU = state.startleTimer > 0 ? 1 - state.startleTimer / 0.52 : 0;
     const startleJump = state.startleTimer > 0 ? Math.sin(startleU * Math.PI) * 0.92 : 0;
 
-    // Smooth egg & burst blends
+    // Smooth egg, taunt & burst blends
     const blendRate = Math.min(1, dt * 11);
     state.tickleBlend += ((activeEgg === 'tickle-laugh' ? 1 : 0) - state.tickleBlend) * blendRate;
     state.discoBlend += ((activeEgg === 'three-finger-disco' ? 1 : 0) - state.discoBlend) * blendRate;
     state.sleepBlend += ((isSleeping ? 1 : 0) - state.sleepBlend) * Math.min(1, dt * 7);
     state.dizzyBlend += ((activeEgg === 'dizzy-spin' ? 1 : 0) - state.dizzyBlend) * blendRate;
-    state.recoilBlend += ((isBursting ? 1 : 0) - state.recoilBlend) * Math.min(1, dt * 10);
+    state.recoilBlend += ((level === 4 ? 1 : 0) - state.recoilBlend) * Math.min(1, dt * 10);
+    state.tauntBlend += ((isTaunt ? rawTaunt : 0) - state.tauntBlend) * Math.min(1, dt * 12);
 
     // Dodge-poke targets
     const dodgeRate = Math.min(1, dt * 22);
@@ -431,10 +457,27 @@ export function ElephantActor({
       state.sneezeBlasted = false;
     }
 
-    // Firehose trunk uncurl spring: 0 = tiny baby pacifier curl -> 1.25 = whipping S-curve firehose!
+    // Progressive trunk uncurl spring:
+    // Calm = 0 (baby pacifier curl), Taunt = 0.24 ("No No No" raised tip wag)
+    // Lv.1 = 0.36 (half uncurl gentle puff, no confetti)
+    // Lv.2 = 0.72 (~1.7x forward waving trunk)
+    // Lv.3 = 1.08 (whipping S-curve firehose blasting hearts/stars)
+    // Lv.4 = 1.28 (max firehose + 1-leg recoil balance)
+    let levelUncurl = 0;
+    if (isTaunt) {
+      levelUncurl = 0.24;
+    } else if (level === 1) {
+      levelUncurl = 0.36;
+    } else if (level === 2) {
+      levelUncurl = 0.68 + Math.min(0.14, Math.max(0, stretch - 0.25) * 0.35);
+    } else if (level === 3) {
+      levelUncurl = 1.02 + Math.min(0.16, Math.max(0, stretch - 0.65) * 0.35);
+    } else if (level === 4) {
+      levelUncurl = 1.28;
+    }
     const targetUncurl = Math.min(
       1.3,
-      stretch + (isBursting ? 0.42 : 0) + sneezeUncurlBonus + state.discoBlend * 0.42,
+      levelUncurl + sneezeUncurlBonus + state.discoBlend * 0.42,
     );
     const acc = (targetUncurl - state.uncurl) * 96 - state.uncurlVel * 7.0;
     state.uncurlVel += acc * dt;
@@ -455,13 +498,14 @@ export function ElephantActor({
     const tickleOffsetX = state.tickleBlend * (-0.75 + Math.sin(state.time * 22) * 0.12);
     const tickleOffsetY = state.tickleBlend * (0.76 + Math.abs(Math.cos(state.time * 30)) * 0.12);
 
-    // During isBursting: jet-blast recoil tips the chubby elephant backward onto ONE hind leg wobbling/spinning!
+    // During Lv.4 Burst: jet-blast recoil tips chubby elephant backward onto ONE hind leg wobbling/spinning!
+    // Immovable heavy boss in calm, taunt, Lv.1, Lv.2!
     const recoilTilt = state.recoilBlend * (0.4 + Math.sin(state.time * 15) * 0.16);
     const recoilSpinY = state.recoilBlend * Math.sin(state.time * 7.8) * 0.44;
     const recoilShiftX = state.recoilBlend * (-0.36 + Math.sin(state.time * 11) * 0.16);
     const recoilLift =
       state.recoilBlend * (0.2 + Math.abs(Math.sin(state.time * 14)) * 0.14) +
-      (snap.tier === 'shout' && !isBursting ? Math.abs(Math.sin(state.time * 9)) * 0.12 : 0);
+      (level === 3 ? Math.abs(Math.sin(state.time * 9)) * 0.1 : 0);
 
     const totalLift = recoilLift + state.boopLift + sneezeRecoilY + startleJump + discoBounce;
     const actorPosX =
@@ -517,33 +561,48 @@ export function ElephantActor({
       }
     }
 
-    // Oversized Fan Ears: neat & cute in calm (fitting 3-animal trio cleanly!), flapping into a BLUR in burst!
-    const flapSpeed = isBursting ? 34 : snap.tier === 'shout' ? 20 : state.discoBlend > 0.3 ? 13.8 : 2.4;
-    const flapAmp = isBursting
-      ? 0.62
-      : snap.tier === 'shout'
-        ? 0.42 + jitter * 0.12
-        : state.discoBlend > 0.3
-          ? 0.32
-          : 0.05 + stretch * 0.24;
+    // Oversized Fan Ears:
+    // Calm = compact 0.64; Taunt = ONE dismissive periodic right-ear flap;
+    // Lv.1 = slight perk; Lv.2 = brisk flapping; Lv.3 = huge flapping; Lv.4 = high-speed blur!
+    const flapSpeed =
+      level === 4 ? 34 : level === 3 ? 22 : level === 2 ? 15 : state.discoBlend > 0.3 ? 13.8 : 2.6;
+    const flapAmp =
+      level === 4
+        ? 0.62
+        : level === 3
+          ? 0.44 + jitter * 0.1
+          : level === 2
+            ? 0.3
+            : level === 1
+              ? 0.12
+              : state.discoBlend > 0.3
+                ? 0.32
+                : 0.05;
     const flapWave = Math.sin(state.time * flapSpeed) * flapAmp;
     const calmEarTwitch =
       snap.tier === 'calm' && !activeEgg && Math.sin(state.time * 1.6) > 0.9
         ? Math.sin(state.time * 22) * 0.12
         : 0;
+    // Taunt: single dismissive wave on right ear every ~1.3s while left ear stays rock-still
+    const tauntEarCycle = (state.time * 0.78) % 1;
+    const tauntDismissFlap =
+      state.tauntBlend *
+      (tauntEarCycle < 0.35 ? Math.sin((tauntEarCycle / 0.35) * Math.PI) * 0.42 : 0);
     const sleepDroop = state.sleepBlend * -0.34;
 
-    // Compact 0.64 scale in calm -> explodes to 1.24 scale in burst!
-    const earScale = 0.64 + stretch * 0.36 + state.recoilBlend * 0.26 + startleJump * 0.18;
+    const earScale =
+      0.64 +
+      (level === 1 ? 0.1 : level === 2 ? 0.28 : level === 3 ? 0.46 : level === 4 ? 0.6 : 0) +
+      startleJump * 0.18;
     const earBlurVisible = state.recoilBlend > 0.35;
 
     if (leftEarRef.current) {
-      leftEarRef.current.rotation.z = -0.14 - flapWave - calmEarTwitch - sleepDroop;
+      leftEarRef.current.rotation.z = -0.14 - (isTaunt ? 0 : flapWave) - calmEarTwitch - sleepDroop;
       leftEarRef.current.scale.set(-earScale, earScale * (1 + Math.abs(flapWave) * 0.18), 1);
     }
     if (rightEarRef.current) {
-      rightEarRef.current.rotation.z = 0.14 + flapWave + sleepDroop;
-      rightEarRef.current.scale.set(earScale, earScale * (1 + Math.abs(flapWave) * 0.18), 1);
+      rightEarRef.current.rotation.z = 0.14 + (isTaunt ? tauntDismissFlap : flapWave) + sleepDroop;
+      rightEarRef.current.scale.set(earScale, earScale * (1 + Math.abs(flapWave + tauntDismissFlap) * 0.18), 1);
     }
     if (leftEarBlurRef.current && rightEarBlurRef.current) {
       leftEarBlurRef.current.visible = earBlurVisible;
@@ -561,7 +620,8 @@ export function ElephantActor({
       snap.tier === 'calm' && !activeEgg
         ? Math.sin(state.time * 1.05) * 0.06
         : 0;
-    const headBob = Math.sin(state.time * flapSpeed) * (isBursting ? 0.06 : 0.012);
+    const tauntHeadTilt = state.tauntBlend * (0.1 + Math.sin(state.time * 3.0) * 0.03);
+    const headBob = Math.sin(state.time * flapSpeed) * (level === 4 ? 0.06 : 0.012);
     const discoHeadBob = -state.discoBlend * Math.abs(Math.sin(discoBeat)) * 0.13;
     const tickleShake = state.tickleBlend * Math.sin(state.time * 32) * 0.16;
 
@@ -576,13 +636,14 @@ export function ElephantActor({
       state.sleepBlend * 0.06;
     const headRotZ =
       calmTilt +
+      tauntHeadTilt +
       state.dodgeTilt * 0.82 +
       sneezeTilt +
       tickleShake -
       state.discoBlend * Math.sin(discoBeat * 0.5) * 0.18 +
       state.sleepBlend * 0.08 +
       state.dizzyBlend * Math.sin(state.time * 4.2 - 0.5) * 0.24 +
-      Math.sin(state.time * 8) * (isBursting ? 0.07 : 0.01);
+      Math.sin(state.time * 8) * (level === 4 ? 0.07 : 0.01);
 
     if (headRef.current) {
       headRef.current.position.set(headX, headY, 0.18);
@@ -613,8 +674,9 @@ export function ElephantActor({
     }
 
     // Articulated 12-Segment Trunk:
-    // - Calm: cute tiny baby-pacifier tight spiral curl right below nose!
-    // - Shout / Burst: out-of-control whipping S-curve firehose blasting hearts & confetti!
+    // - Calm: cute tiny baby-pacifier tight spiral curl
+    // - Taunt: curled tip lifts upright & wags briskly left-right like a finger saying "No No No"!
+    // - Lv.1: half uncurl gentle puff; Lv.2: forward waving (1.7x); Lv.3/4: whipping S-curve firehose!
     const sinH = Math.sin(headRotZ);
     const cosH = Math.cos(headRotZ);
     const trunkAnchorOffY = -0.32 * state.squashY;
@@ -622,31 +684,39 @@ export function ElephantActor({
     let curY = headY + cosH * trunkAnchorOffY;
 
     const u = Math.min(1.3, state.uncurl);
-    const totalLen = 0.96 + u * 3.15;
+    const totalLen = 0.96 + u * 2.95;
     const segStep = totalLen / TRUNK_SEGMENTS;
 
-    // At u = 0 (calm): hangs briefly downward then coils tightly upward into a cute little baby pacifier curl!
-    // At u >= 0.8 (shout/burst): sweeps outward-and-upward whipping wildly in an S-curve firehose!
     const pacifierBob = (1 - Math.min(1, u)) * Math.sin(state.time * 2.4) * 0.08;
     const baseStartAngle =
       -Math.PI * 0.52 + Math.min(1, u) * (Math.PI * 0.68) + headRotZ * 0.8 + pacifierBob;
-    const hoseWhipSpeed = isBursting ? 20 : 14;
-    const hoseWhipAmp = u * (isBursting ? 0.58 : 0.42 + jitter * 0.12);
+    const hoseWhipSpeed = level === 4 ? 20 : level === 3 ? 15 : 8.5;
+    const hoseWhipAmp =
+      level === 4
+        ? 0.62
+        : level === 3
+          ? 0.48 + jitter * 0.1
+          : level === 2
+            ? 0.2
+            : 0;
+
+    // Brisk "No No No" finger-wag oscillation on the raised tip during taunt!
+    const noNoWag = state.tauntBlend * Math.sin(state.time * 14.5) * 0.62;
 
     let lastAngle = baseStartAngle;
 
     for (let i = 0; i < TRUNK_SEGMENTS; i += 1) {
       const t = i / (TRUNK_SEGMENTS - 1);
-      const curlAmount = Math.max(0, 1 - u * 0.95);
-      // Tight adorable baby-pacifier coil at calm!
+      const curlAmount = Math.max(0, 1 - u * 0.95) * (1 - state.tauntBlend * 0.45);
       const pacifierCoil = curlAmount * (t * t * 3.95);
-      // Out-of-control S-curve firehose whipping wave at shout/burst!
+      const tauntFingerCurve = state.tauntBlend * (t * 2.25 + Math.max(0, t - 0.35) * noNoWag);
       const sFirehose =
         Math.sin(t * Math.PI * 2.2 - state.time * hoseWhipSpeed) * hoseWhipAmp * (0.25 + t * 0.75);
-      const trumpetLift = Math.min(1.2, u) * (t * 0.42);
+      const trumpetLift = Math.min(1.2, u) * (t * 0.42) * (1 - state.tauntBlend * 0.5);
       const dizzyFlop = state.dizzyBlend * Math.sin(state.time * 5 - t * 3) * 0.35;
 
-      const angle = baseStartAngle + pacifierCoil + trumpetLift + sFirehose + dizzyFlop;
+      const angle =
+        baseStartAngle + pacifierCoil + tauntFingerCurve + trumpetLift + sFirehose + dizzyFlop;
       lastAngle = angle;
 
       const dx = Math.cos(angle) * segStep;
@@ -661,7 +731,7 @@ export function ElephantActor({
         const widthScale =
           (1.06 - t * 0.36) *
           (0.84 + Math.min(0.24, u * 0.2)) *
-          (1 + (isBursting ? Math.sin(state.time * 34 - i) * 0.07 : 0));
+          (1 + (level === 4 ? Math.sin(state.time * 34 - i) * 0.07 : 0));
         const lenScale = Math.max(0.38, (segStep * 1.52) / 0.54);
         segGroup.scale.set(widthScale, lenScale, 1);
       }
@@ -670,15 +740,16 @@ export function ElephantActor({
       curY += dy;
     }
 
-    // Flared pink-rimmed trunk tip!
+    // Flared pink-rimmed trunk tip (gentle puff pulse at Lv.1!)
     if (trunkTipRef.current) {
       trunkTipRef.current.position.set(curX, curY, 0.72);
       trunkTipRef.current.rotation.z = lastAngle - Math.PI * 0.5;
-      const flare = 0.85 + u * 0.52 + (isBursting ? Math.sin(state.time * 38) * 0.18 : 0);
+      const lv1Puff = level === 1 ? Math.sin(state.time * 12) * 0.14 : 0;
+      const flare = 0.85 + u * 0.52 + lv1Puff + (level === 4 ? Math.sin(state.time * 38) * 0.18 : 0);
       trunkTipRef.current.scale.set(flare, 0.88 + u * 0.2, 1);
     }
 
-    // Blast colorful hearts, stars & confetti straight out of the whipping firehose tip!
+    // Blast colorful hearts, stars & confetti ONLY at Lv.3 / Lv.4 (and sneeze-blast) — zero confetti in calm/taunt/Lv.1/Lv.2!
     state.blastCooldown -= dt;
     const tipDirX = Math.cos(lastAngle);
     const tipDirY = Math.sin(lastAngle);
@@ -686,12 +757,12 @@ export function ElephantActor({
     if (activeEgg === 'sneeze-blast' && eggPhase === 'active' && !state.sneezeBlasted) {
       spawnTrunkBlast(curX, curY, tipDirX, tipDirY, 12, 1.45);
       state.sneezeBlasted = true;
-    } else if (isBursting && state.blastCooldown <= 0) {
+    } else if (level === 4 && state.blastCooldown <= 0) {
       spawnTrunkBlast(curX, curY, tipDirX, tipDirY, 5, 1.35);
       state.blastCooldown = 0.07;
-    } else if ((stretch > 0.48 || isShout) && state.blastCooldown <= 0) {
-      spawnTrunkBlast(curX, curY, tipDirX, tipDirY, 2, 1.0);
-      state.blastCooldown = 0.13;
+    } else if (level === 3 && state.blastCooldown <= 0) {
+      spawnTrunkBlast(curX, curY, tipDirX, tipDirY, 2, 1.05);
+      state.blastCooldown = 0.12;
     }
 
     for (let i = 0; i < BLAST_PARTICLE_COUNT; i += 1) {

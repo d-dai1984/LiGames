@@ -2,7 +2,11 @@ import { useEffect, useMemo, useRef, type JSX } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { clampFrameDelta } from '../../../systems/viewport/cameraMath';
-import { CartoonFaceRig, type FaceRigFrameSnapshot } from '../scene/CartoonFaceRig';
+import {
+  CartoonFaceRig,
+  type EscalationLevel,
+  type FaceRigFrameSnapshot,
+} from '../scene/CartoonFaceRig';
 
 export interface MarmotActorProps {
   frameRef: { current: FaceRigFrameSnapshot };
@@ -74,6 +78,22 @@ function createNoseButtonGeometry(): THREE.ShapeGeometry {
   return new THREE.ShapeGeometry(shape, 12);
 }
 
+function resolveMarmotLevel(snap: FaceRigFrameSnapshot): EscalationLevel {
+  if (snap.isBursting || snap.tier === 'burst') {
+    return 4;
+  }
+  if (snap.escalationLevel !== undefined) {
+    return snap.escalationLevel;
+  }
+  if (snap.tier === 'shout') {
+    return snap.stretch >= 0.65 ? 3 : 2;
+  }
+  if (snap.tier === 'talk') {
+    return 1;
+  }
+  return 0;
+}
+
 export function MarmotActor({
   frameRef,
   position = [0, 0, 0],
@@ -100,10 +120,9 @@ export function MarmotActor({
   const animRef = useRef({
     time: 0,
     roarBlend: 0,
-    reclineAngle: 0,
+    tauntBlend: 0,
     boopY: 0,
     boopVel: 0,
-    prevEgg: null as string | null,
     prevEggPhase: 'idle' as string,
     tickleBlend: 0,
   });
@@ -162,14 +181,33 @@ export function MarmotActor({
     const activeEgg = egg?.activeEgg ?? null;
     const eggPhase = egg?.eggPhase ?? 'idle';
 
+    const level = resolveMarmotLevel(snap);
+    const tauntIntensity = snap.tauntIntensity ?? 0;
+    const isTaunt =
+      !activeEgg &&
+      level === 0 &&
+      (snap.tier === 'taunt' || tauntIntensity > 0.12);
+
     const stretch = Math.max(0, Math.min(1.5, snap.stretch));
     const jitter = Math.max(0, Math.min(2, snap.jitter));
-    const isBursting = snap.isBursting;
-    const isScreaming = (snap.tier === 'shout' || snap.tier === 'burst' || isBursting) && !activeEgg;
+    const isBursting = level === 4;
 
-    // Smooth legendary screaming marmot roar intensity (0 calm -> 1 full skyward scream!)
-    const targetRoar = isBursting ? 1.0 : snap.tier === 'shout' ? 0.55 + stretch * 0.42 : 0;
-    state.roarBlend += (targetRoar - state.roarBlend) * Math.min(1, dt * 11);
+    // Smooth blend for smug taunt ear-picking posture
+    state.tauntBlend += ((isTaunt ? 1 : 0) - state.tauntBlend) * Math.min(1, dt * 12);
+
+    // Strict 4-stage progressive roar intensity (0 in calm/taunt -> 0.14 Lv.1 -> 0.44 Lv.2 -> 0.80 Lv.3 -> 1.0 Lv.4!)
+    const targetRoar = activeEgg || isTaunt
+      ? 0
+      : level === 4
+        ? 1.0
+        : level === 3
+          ? 0.78 + Math.min(0.18, stretch * 0.14)
+          : level === 2
+            ? 0.42 + Math.min(0.14, stretch * 0.18)
+            : level === 1
+              ? 0.14
+              : 0;
+    state.roarBlend += (targetRoar - state.roarBlend) * Math.min(1, dt * 12);
 
     // Tickle-laugh sideways floor roll blend
     const isTickle = activeEgg === 'tickle-laugh';
@@ -189,10 +227,9 @@ export function MarmotActor({
         state.boopVel = Math.abs(state.boopVel) > 2.2 ? -state.boopVel * 0.35 : 0;
       }
     }
-    state.prevEgg = activeEgg;
     state.prevEggPhase = eggPhase;
 
-    // Easter egg transforms
+    // Easter egg flags
     const isDodge = activeEgg === 'dodge-poke';
     const isPinch = activeEgg === 'pinch-squash';
     const isDizzy = activeEgg === 'dizzy-spin';
@@ -201,7 +238,7 @@ export function MarmotActor({
     const isDisco = activeEgg === 'three-finger-disco';
     const isSleep = activeEgg === 'pat-sleep-bubble';
 
-    // Body pivot positioning & comedy posture
+    // Body pivot positioning & progressive comedy posture
     if (bodyPivotRef.current) {
       let bodyX = 0;
       let bodyY = state.boopY;
@@ -209,22 +246,28 @@ export function MarmotActor({
       let bodyScaleX = 1;
       let bodyScaleY = 1;
 
-      // Gentle breathing bob in calm
       const breatheSpeed = isSleep ? 1.4 : 2.6;
       const breathe = Math.sin(state.time * breatheSpeed) * (isSleep ? 0.045 : 0.028);
       bodyScaleX -= breathe * 0.6;
       bodyScaleY += breathe;
 
-      // Legendary Screaming Marmot: thrusts chubby belly forward & throws torso back 35°-42°!
+      // Progressive lean-back strictly keyed to Lv.1 -> Lv.4 (ZERO lean during taunt!)
       if (state.roarBlend > 0.02) {
-        bodyRotZ += state.roarBlend * 0.42; // Dramatic lean back!
-        bodyX -= state.roarBlend * 0.25;
-        bodyY += isBursting ? Math.abs(Math.sin(state.time * 16)) * 0.26 : state.roarBlend * 0.1;
-        bodyScaleX += state.roarBlend * 0.1;
-        bodyScaleY += state.roarBlend * 0.06;
+        // Lv.1 ~ 0.06 rad | Lv.2 ~ 0.18 rad | Lv.3 ~ 0.34 rad | Lv.4 ~ 0.42 rad
+        bodyRotZ += state.roarBlend * 0.42;
+        bodyX -= state.roarBlend * 0.22;
+        bodyY += isBursting
+          ? Math.abs(Math.sin(state.time * 16)) * 0.26
+          : level === 3
+            ? state.roarBlend * 0.09
+            : level === 1
+              ? Math.sin(state.time * 16) * 0.025
+              : 0;
+        bodyScaleX += state.roarBlend * 0.09;
+        bodyScaleY += state.roarBlend * 0.05;
       }
 
-      // Tickle-laugh: roll ~82° sideways onto grass convulsing violently!
+      // Tickle-laugh sideways roll
       if (state.tickleBlend > 0.01) {
         const convulse = Math.sin(state.time * 30) * 0.16 * state.tickleBlend;
         bodyRotZ = bodyRotZ * (1 - state.tickleBlend) + (Math.PI * 0.45 + convulse) * state.tickleBlend;
@@ -232,7 +275,6 @@ export function MarmotActor({
         bodyX += Math.sin(state.time * 18) * 0.24 * state.tickleBlend;
       }
 
-      // Boop-boing pancake squish -> rocket stretch
       if (isBoopWindup) {
         bodyScaleX = 1.45;
         bodyScaleY = 0.48;
@@ -241,20 +283,17 @@ export function MarmotActor({
         bodyScaleY = 1.18;
       }
 
-      // Dizzy drunken figure-8 body sway
       if (isDizzy) {
         bodyX += Math.sin(state.time * 4.2) * 0.35;
         bodyRotZ += Math.sin(state.time * 4.2) * 0.22;
       }
 
-      // Three-finger disco groove bounce
       if (isDisco) {
         bodyY += Math.abs(Math.sin(state.time * 11)) * 0.32;
         bodyRotZ += Math.sin(state.time * 5.5) * 0.16;
         bodyX += Math.sin(state.time * 5.5) * 0.22;
       }
 
-      // Sneeze recoil hop backward
       if (isSneezeWindup) {
         bodyRotZ += 0.24;
         bodyX += Math.sin(state.time * 55) * 0.04;
@@ -264,7 +303,6 @@ export function MarmotActor({
         bodyY += 0.25;
       }
 
-      // Dodge-poke agile upper-body matrix lean
       if (isDodge && egg) {
         bodyX += egg.dodgeX * 0.42;
         bodyRotZ += egg.dodgeTilt * 0.55;
@@ -285,27 +323,36 @@ export function MarmotActor({
       );
     }
 
-    // Chubby cream belly thrusts forward during shout/burst!
+    // Chubby cream belly thrusts forward on Lv.2-Lv.4
     if (bellyRef.current) {
       const bellyThrust = 1 + state.roarBlend * 0.2;
       bellyRef.current.position.set(state.roarBlend * 0.22, 1.05, 0.04);
       bellyRef.current.scale.set(0.92 * bellyThrust, 0.95 * (1 + state.roarBlend * 0.08), 1);
     }
 
-    // Head pivot: anchored so calm head center is strictly at y = 2.0 (local y = 3.2 above foot base -1.2)!
+    // Head pivot (world center strictly y = 2.0 in calm!)
     if (headPivotRef.current) {
       let hx = 0;
-      let hy = 3.2; // -1.2 + 3.2 = +2.0 calm head center!
-      let hRotZ = Math.sin(state.time * 1.45) * 0.045; // Curious gentle head tilt in calm
+      let hy = 3.2;
+      let hRotZ = Math.sin(state.time * 1.45) * 0.045;
       let hsx = 1;
       let hsy = 1;
 
-      // Legendary screaming marmot head thrown back 35°-42° screaming at the sky!
-      if (state.roarBlend > 0.02) {
-        const screamShake = Math.sin(state.time * 58) * (0.04 + jitter * 0.04) * state.roarBlend;
-        hRotZ = state.roarBlend * 0.34 + screamShake; // Combines with torso 0.42 -> ~43° total skyward throw-back!
+      if (state.tauntBlend > 0.02) {
+        // Smug cocky head tilt mocking weak voice!
+        const smugSway = Math.sin(state.time * 3.4) * 0.06;
+        hRotZ = hRotZ * (1 - state.tauntBlend) + (-0.17 + smugSway) * state.tauntBlend;
+        hx += -0.05 * state.tauntBlend;
+      } else if (state.roarBlend > 0.02) {
+        const screamShake =
+          level >= 3
+            ? Math.sin(state.time * 58) * (0.038 + jitter * 0.036) * state.roarBlend
+            : level === 2
+              ? Math.sin(state.time * 34) * 0.012
+              : Math.sin(state.time * 24) * 0.008;
+        hRotZ = state.roarBlend * 0.3 + screamShake;
         hx += screamShake * 1.1;
-        hy += state.roarBlend * 0.12 + Math.cos(state.time * 52) * 0.03 * state.roarBlend;
+        hy += state.roarBlend * 0.1 + Math.cos(state.time * 52) * (level >= 3 ? 0.028 : 0.006);
       }
 
       if (isDodge && egg) {
@@ -348,17 +395,18 @@ export function MarmotActor({
       headPivotRef.current.scale.set(hsx, hsy, 1);
     }
 
-    // Little round ears twitch in calm, droop in sleep, vibrate on roar
+    // Little round ears: right ear flicks briskly while being picked during taunt!
     const earTwitch = isSleep
       ? -0.25
-      : state.roarBlend > 0.1
+      : level >= 3
         ? Math.sin(state.time * 48) * 0.18 * state.roarBlend
         : Math.pow(Math.max(0, Math.sin(state.time * 2.2)), 14) * 0.22;
     if (leftEarRef.current) {
       leftEarRef.current.rotation.z = 0.25 + earTwitch;
     }
     if (rightEarRef.current) {
-      rightEarRef.current.rotation.z = -0.25 - earTwitch;
+      const pickWiggle = state.tauntBlend > 0.1 ? Math.sin(state.time * 16) * 0.28 * state.tauntBlend : 0;
+      rightEarRef.current.rotation.z = -0.25 - earTwitch + pickWiggle;
     }
 
     // Twitching cute marmot button nose
@@ -369,28 +417,56 @@ export function MarmotActor({
       noseRef.current.position.set(noseWiggle, -0.04, 0.14);
     }
 
-    // Stubby paws: politely tucked on chest (揣手手) in calm -> fly wide open / shake wildly on roar!
+    // Stubby paws:
+    // - Calm: tucked politely on belly (揣手手)
+    // - Taunt: right paw rises beside right ear doing rhythmic ear-picking/flicking (掏耳朵挑衅)!
+    // - Lv.1: drops tucked paws slightly
+    // - Lv.2: lifts halfway
+    // - Lv.3/Lv.4: arms fly wide open shaking violently!
     if (leftArmRef.current && rightArmRef.current) {
       if (isTickle) {
-        // Clutches belly laughing!
         leftArmRef.current.position.set(-0.56, 1.45, 0.16);
         rightArmRef.current.position.set(0.56, 1.45, 0.16);
         leftArmRef.current.rotation.z = -0.75 + Math.sin(state.time * 28) * 0.22;
         rightArmRef.current.rotation.z = 0.75 - Math.sin(state.time * 28) * 0.22;
-      } else if (state.roarBlend > 0.15) {
-        // Arms fly wide open / clutch cheeks shaking violently!
+      } else if (state.tauntBlend > 0.12) {
+        // Right paw lifts right up beside right ear doing sassy ear-picking flick!
+        const pickOsc = Math.sin(state.time * 15);
+        const tb = state.tauntBlend;
+        // Left paw rests cheekily on chubby belly
+        leftArmRef.current.position.set(-0.58, 1.52, 0.15);
+        leftArmRef.current.rotation.z = -0.78 + Math.sin(state.time * 3.4) * 0.06;
+        // Right paw sweeps up to right ear (~x=1.08, y=3.35, z=0.38) in front of face edge!
+        rightArmRef.current.position.set(
+          0.52 + tb * (0.58 + pickOsc * 0.09),
+          1.54 + tb * (1.84 + Math.abs(pickOsc) * 0.08),
+          0.15 + tb * 0.24,
+        );
+        rightArmRef.current.rotation.z = 0.68 + tb * (1.76 + pickOsc * 0.28);
+      } else if (level >= 3) {
         const armShake = Math.sin(state.time * 44) * 0.32 * state.roarBlend;
         leftArmRef.current.position.set(-0.98 - state.roarBlend * 0.25, 1.72 + state.roarBlend * 0.42, 0.16);
         rightArmRef.current.position.set(0.98 + state.roarBlend * 0.25, 1.72 + state.roarBlend * 0.42, 0.16);
         leftArmRef.current.rotation.z = -2.05 * state.roarBlend + armShake;
         rightArmRef.current.rotation.z = 2.05 * state.roarBlend - armShake;
+      } else if (level === 2) {
+        const halfShake = Math.sin(state.time * 24) * 0.14;
+        leftArmRef.current.position.set(-0.84, 1.66, 0.16);
+        rightArmRef.current.position.set(0.84, 1.66, 0.16);
+        leftArmRef.current.rotation.z = -1.25 + halfShake;
+        rightArmRef.current.rotation.z = 1.25 - halfShake;
+      } else if (level === 1) {
+        // Subtle Lv.1 reaction: tucked paws drop slightly outward
+        leftArmRef.current.position.set(-0.68, 1.48, 0.15);
+        rightArmRef.current.position.set(0.68, 1.48, 0.15);
+        leftArmRef.current.rotation.z = -0.45 + Math.sin(state.time * 16) * 0.06;
+        rightArmRef.current.rotation.z = 0.45 - Math.sin(state.time * 16) * 0.06;
       } else if (isDisco) {
         leftArmRef.current.position.set(-0.95, 1.78, 0.14);
         rightArmRef.current.position.set(0.95, 1.78, 0.14);
         leftArmRef.current.rotation.z = -1.9 + Math.sin(state.time * 11) * 0.55;
         rightArmRef.current.rotation.z = 1.9 + Math.sin(state.time * 11) * 0.55;
       } else {
-        // Adorable tucked paws on cream belly (揣手手)!
         const tuckBob = Math.sin(state.time * 2.6) * 0.04;
         leftArmRef.current.position.set(-0.52, 1.54 + tuckBob, 0.15);
         rightArmRef.current.position.set(0.52, 1.54 + tuckBob, 0.15);
@@ -399,7 +475,7 @@ export function MarmotActor({
       }
     }
 
-    // Feet kick wildly during tickle-laugh & boop jump!
+    // Feet kick wildly during tickle-laugh & boop jump
     if (leftFootRef.current && rightFootRef.current) {
       const kickAmp = isTickle ? 0.58 : state.boopY > 0.2 ? 0.42 : isBursting ? 0.25 : 0;
       const kickFreq = isTickle ? 28 : 20;
@@ -412,12 +488,12 @@ export function MarmotActor({
       tailRef.current.rotation.z = -0.45 + Math.sin(state.time * (isBursting ? 20 : 3.6)) * 0.22;
     }
 
-    // Giant legendary screaming marmot jaw-drop mouth overlay (wide lower jaw, keeps star eyes & 💢 100% visible!)
+    // Giant lower-jaw screaming mouth overlay STRICTLY on Lv.3 & Lv.4 (NEVER on Lv.1/Lv.2/taunt!)
     if (roarMouthOverlayRef.current) {
-      const showGiantRoar = isScreaming && state.roarBlend > 0.35;
+      const showGiantRoar = !activeEgg && !isTaunt && level >= 3 && state.roarBlend > 0.55;
       roarMouthOverlayRef.current.visible = showGiantRoar;
       if (showGiantRoar) {
-        const roarScale = 0.65 + state.roarBlend * 0.46;
+        const roarScale = level === 4 ? 0.68 + state.roarBlend * 0.44 : 0.62 + state.roarBlend * 0.34;
         const wobbleX = 1 + Math.sin(state.time * 46) * 0.06;
         const wobbleY = 1 + Math.cos(state.time * 42) * 0.06;
         roarMouthOverlayRef.current.scale.set(roarScale * wobbleX, roarScale * wobbleY, 1);
@@ -427,18 +503,18 @@ export function MarmotActor({
       roarTongueRef.current.position.set(Math.sin(state.time * 38) * 0.12, -0.22, 0.03);
     }
 
-    // Comic jagged shockwave burst behind screaming head!
+    // Comic jagged shockwave burst behind screaming head STRICTLY on Lv.3 / Lv.4 / sneeze!
     if (shockwaveOuterRef.current && shockwaveInnerRef.current) {
-      const showShock = state.roarBlend > 0.28 || isSneezeActive;
+      const showShock = (!activeEgg && !isTaunt && level >= 3) || isSneezeActive;
       shockwaveOuterRef.current.visible = showShock;
       shockwaveInnerRef.current.visible = showShock;
       if (showShock) {
-        const intensity = isSneezeActive ? 1.1 : state.roarBlend;
-        const pulse = (0.85 + intensity * 0.55) * (1 + Math.sin(state.time * 32) * 0.12);
+        const intensity = isSneezeActive ? 1.05 : level === 4 ? 1.05 : 0.72;
+        const pulse = (0.78 + intensity * 0.5) * (1 + Math.sin(state.time * 32) * 0.12);
         shockwaveOuterRef.current.scale.setScalar(pulse);
-        shockwaveOuterRef.current.rotation.z = state.time * 1.8;
+        shockwaveOuterRef.current.rotation.z = state.time * (level === 4 ? 2.4 : 1.4);
         shockwaveInnerRef.current.scale.setScalar(pulse * 0.86);
-        shockwaveInnerRef.current.rotation.z = -state.time * 2.4;
+        shockwaveInnerRef.current.rotation.z = -state.time * (level === 4 ? 3.0 : 1.8);
       }
     }
   });
@@ -481,7 +557,7 @@ export function MarmotActor({
           <meshBasicMaterial color="#F7E3C6" toneMapped={false} />
         </mesh>
 
-        {/* Cute Little Paws (tucked on belly in calm -> flailing wide on roar!) */}
+        {/* Cute Little Paws (tucked in calm -> right paw picks ear in taunt -> flails on Lv.3/4!) */}
         <group ref={leftArmRef} position={[-0.52, 1.54, 0.15]} rotation={[0, 0, -0.68]}>
           <mesh geometry={geometries.arm} position={[0, -0.26, 0]}>
             <meshBasicMaterial color="#B57948" toneMapped={false} />
@@ -501,7 +577,7 @@ export function MarmotActor({
 
         {/* Big Chubby Chibi Marmot Head (world center strictly y = 2.0 in calm!) */}
         <group ref={headPivotRef} position={[0, 3.2, 0.18]}>
-          {/* Comic Jagged Shockwave Bursts behind screaming head! */}
+          {/* Comic Jagged Shockwave Bursts behind screaming head (Lv.3/Lv.4)! */}
           <mesh ref={shockwaveOuterRef} geometry={geometries.shockOuter} position={[0, 0.06, -0.32]} visible={false}>
             <meshBasicMaterial color="#FFD426" toneMapped={false} />
           </mesh>
@@ -553,7 +629,7 @@ export function MarmotActor({
             <meshBasicMaterial color="#5C341E" toneMapped={false} />
           </mesh>
 
-          {/* Upgraded 4-Tier + 8-Egg Cartoon Face Rig */}
+          {/* Upgraded 5-Tier (incl. Smug Taunt) + 4-Stage + 8-Egg Cartoon Face Rig */}
           <CartoonFaceRig
             frameRef={frameRef}
             position={[0, 0.05, 0.18]}
@@ -566,10 +642,10 @@ export function MarmotActor({
             cheekColor="#FF92A8"
             calmMouthStyle="omega"
             showBuckTeeth
-            mouthScaleMultiplier={1.48}
+            mouthScaleMultiplier={1.42}
           />
 
-          {/* Legendary "啊————！！" Giant Jaw-Dropping Screaming Mouth Overlay (anchored on lower jaw below nose/eyes) */}
+          {/* Legendary "啊————！！" Giant Lower-Jaw Screaming Mouth Overlay (Lv.3 & Lv.4 only!) */}
           <group ref={roarMouthOverlayRef} position={[0, -0.7, 0.24]} visible={false}>
             <mesh geometry={geometries.circle} scale={[0.94, 0.45, 1]}>
               <meshBasicMaterial color="#4A1713" toneMapped={false} />
