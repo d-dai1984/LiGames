@@ -22,8 +22,13 @@ import type { ActiveTouchPoint, TouchZoneCounts } from '../systems/touch/MultiTo
 export const transientAudio: AudioTelemetryFrame = createEmptyAudioTelemetry();
 export const transientTouches: { current: ActiveTouchPoint[] } = { current: [] };
 
+export type ActiveCockpitAppId =
+  | 'game-hub'
+  | 'decibel-zoo'
+  | CockpitAppId;
+
 export interface CockpitState {
-  activeAppId: CockpitAppId;
+  activeAppId: ActiveCockpitAppId;
   presetId: ScreenPresetId;
   simulateSystemBars: boolean;
   qualityMode: QualityMode;
@@ -41,7 +46,7 @@ export interface CockpitState {
   touchCounts: TouchZoneCounts;
   devPanelOpen: boolean;
 
-  setActiveAppId: (appId: CockpitAppId) => void;
+  setActiveAppId: (appId: ActiveCockpitAppId) => void;
   setPresetId: (presetId: ScreenPresetId) => void;
   setSimulateSystemBars: (enabled: boolean) => void;
   setQualityMode: (mode: QualityMode) => void;
@@ -59,7 +64,7 @@ export interface CockpitState {
 }
 
 export const useCockpitStore = create<CockpitState>((set) => ({
-  activeAppId: 'mic-verifier',
+  activeAppId: 'game-hub',
   presetId: 'native-responsive',
   simulateSystemBars: false,
   qualityMode: 'auto',

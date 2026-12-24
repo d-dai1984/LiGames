@@ -91,6 +91,9 @@ export function CockpitDevOverlay() {
   const activePreset = getScreenPreset(presetId);
   const layoutClass = classifyViewportLayout(viewportWidth, viewportHeight);
   const aspectStr = (viewportWidth / Math.max(1, viewportHeight)).toFixed(2);
+  const isCartoonMode =
+    activeAppId === 'game-hub' || activeAppId === 'decibel-zoo';
+  const isZooMode = activeAppId === 'decibel-zoo';
 
   const handleToggleMic = async () => {
     if (micStatus === 'active') {
@@ -148,50 +151,80 @@ export function CockpitDevOverlay() {
 
   return (
     <div className="cockpit-overlay-layer" aria-label="理想座舱多应用顶栏与调试台">
-      {/* Top-Left App Switcher + Live Telemetry Strip */}
-      <div className="cockpit-telemetry-pill">
-        <div className="cockpit-app-switcher">
-          {COCKPIT_APPS.map((app) => (
-            <button
-              key={app.id}
-              type="button"
-              className={`app-switch-btn ${app.id === activeAppId ? 'active' : ''}`}
-              onClick={() => setActiveAppId(app.id)}
-            >
-              {app.shortTitle}
-            </button>
-          ))}
-        </div>
+      {/* Top-Left App Switcher + Live Telemetry Strip (hidden on bright cartoon views) */}
+      {!isCartoonMode && (
+        <div className="cockpit-telemetry-pill">
+          <div className="cockpit-app-switcher">
+            {COCKPIT_APPS.map((app) => (
+              <button
+                key={app.id}
+                type="button"
+                className={`app-switch-btn ${app.id === activeAppId ? 'active' : ''}`}
+                onClick={() => setActiveAppId(app.id)}
+              >
+                {app.shortTitle}
+              </button>
+            ))}
+          </div>
 
-        <span className="telemetry-chip">{activePreset.shortLabel}</span>
-        <span className="telemetry-chip">
-          {viewportWidth}×{viewportHeight} ({aspectStr}:1 · {LAYOUT_LABELS[layoutClass]})
-        </span>
-        <span className="telemetry-chip">
-          {fps} FPS / {estimatedHz}Hz
-        </span>
-        {activeAppId === 'hardware-stage' && (
+          <span className="telemetry-chip">{activePreset.shortLabel}</span>
           <span className="telemetry-chip">
-            触控 {touchCounts.total}指
-            {layoutClass === 'ultrawide-panoramic'
-              ? ` (主${touchCounts.driverLeft}/副${touchCounts.passengerRight})`
-              : ''}
+            {viewportWidth}×{viewportHeight} ({aspectStr}:1 · {LAYOUT_LABELS[layoutClass]})
           </span>
-        )}
-      </div>
+          <span className="telemetry-chip">
+            {fps} FPS / {estimatedHz}Hz
+          </span>
+          {activeAppId === 'hardware-stage' && (
+            <span className="telemetry-chip">
+              触控 {touchCounts.total}指
+              {layoutClass === 'ultrawide-panoramic'
+                ? ` (主${touchCounts.driverLeft}/副${touchCounts.passengerRight})`
+                : ''}
+            </span>
+          )}
+        </div>
+      )}
 
-      {/* Top-Right Large Touch Toggle Button (>= 56px hit target) */}
-      <button
-        type="button"
-        className="cockpit-toggle-btn"
-        onClick={toggleDevPanel}
-      >
-        {devPanelOpen ? '收起调试台' : '座舱调试台'}
-      </button>
+      {/* Toggle Button (>= 56px hit target): sleek cartoon pill in game/hub mode, full dark btn in tool mode */}
+      {isCartoonMode ? (
+        <button
+          type="button"
+          className="toon-btn toon-sim-toggle"
+          onClick={toggleDevPanel}
+          style={{
+            position: 'absolute',
+            right: '16px',
+            ...(isZooMode ? { bottom: '16px' } : { top: '16px' }),
+            minHeight: '56px',
+            padding: '0 16px',
+            fontSize: '14px',
+            pointerEvents: 'auto',
+          }}
+        >
+          {devPanelOpen ? '✕ 收起仿真' : '⚙️ 座舱仿真'}
+        </button>
+      ) : (
+        <button
+          type="button"
+          className="cockpit-toggle-btn"
+          onClick={toggleDevPanel}
+        >
+          {devPanelOpen ? '收起调试台' : '座舱调试台'}
+        </button>
+      )}
 
       {/* Collapsible Cockpit Hardware Workbench */}
       {devPanelOpen && (
-        <aside className="cockpit-drawer">
+        <aside
+          className="cockpit-drawer"
+          style={
+            isCartoonMode
+              ? isZooMode
+                ? { top: '14px', bottom: '84px' }
+                : { top: '80px', bottom: '16px' }
+              : undefined
+          }
+        >
           <section className="drawer-section">
             <h2 className="drawer-title">1. 理想车机屏幕仿真</h2>
             <div className="preset-grid">

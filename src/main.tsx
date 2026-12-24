@@ -2,6 +2,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
 import './styles/cockpit.css';
+import './styles/cartoon-theme.css';
 import './styles/mic-verifier.css';
 import './styles/phone-mic.css';
 

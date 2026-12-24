@@ -1,180 +1,239 @@
+/* ==========================================================================
+   Phone Megaphone Controller — Bright Flat-Cartoon "掌上大喇叭手柄"
+   Sky cyan + grassy rolling hills + cream cards + chunky 3D-lip touch buttons
+   ========================================================================== */
+
 .pm-root {
   position: fixed;
   inset: 0;
-  display: flex;
-  flex-direction: column;
-  padding: max(16px, env(safe-area-inset-top)) 18px
-    max(20px, env(safe-area-inset-bottom));
-  background: linear-gradient(180deg, #0b192c 0%, #060b14 100%);
-  color: #f0f9ff;
   overflow-y: auto;
+  overflow-x: hidden;
   touch-action: pan-y;
   -webkit-overflow-scrolling: touch;
+  background: #3ccbe0;
+  color: #3a2313;
+  font-family:
+    'PingFang SC',
+    'Hiragino Maru Gothic ProN',
+    'HarmonyOS Sans SC',
+    'Nunito',
+    -apple-system,
+    BlinkMacSystemFont,
+    'Segoe UI',
+    Roboto,
+    sans-serif;
 }
 
+.pm-bg-scene {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.pm-content {
+  position: relative;
+  z-index: 1;
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  padding: max(14px, env(safe-area-inset-top)) 16px
+    max(22px, env(safe-area-inset-bottom));
+  max-width: 460px;
+  width: 100%;
+  margin: 0 auto;
+}
+
+/* Top Cream Header Card */
 .pm-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
   padding: 12px 14px;
-  border-radius: 18px;
-  background: rgba(15, 28, 48, 0.85);
-  border: 1px solid rgba(148, 163, 184, 0.24);
+  border-radius: 22px;
+  background: #fbf8ee;
+  border: 3px solid #ffffff;
+  box-shadow:
+    0 5px 0 #cfe8f6,
+    0 10px 20px rgba(58, 35, 19, 0.12);
 }
 
 .pm-brand {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   font-size: 15px;
+  font-weight: 900;
+  color: #3a2313;
+  min-width: 0;
 }
 
 .pm-dot {
-  width: 10px;
-  height: 10px;
+  width: 11px;
+  height: 11px;
+  flex-shrink: 0;
   border-radius: 999px;
+  box-shadow: 0 0 0 3px rgba(136, 196, 23, 0.22);
 }
 
 .pm-room-badge {
-  padding: 3px 8px;
-  border-radius: 8px;
-  background: rgba(56, 189, 248, 0.18);
-  color: #7dd3fc;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: #f7c331;
+  color: #3a2313;
   font-size: 12px;
-  font-weight: 700;
+  font-weight: 900;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  box-shadow: 0 2px 0 #d69c0d;
 }
 
 .pm-conn-status {
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 800;
+  white-space: nowrap;
 }
 
 .pm-ok {
-  color: #34d399;
+  display: inline-block;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #eaf9ce;
+  color: #3e6b08;
 }
 
 .pm-wait {
-  color: #fbbf24;
+  display: inline-block;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #fff3c8;
+  color: #9b6100;
 }
 
+/* 3-Line Parallel Mesh Pills */
 .pm-lines-strip {
   display: flex;
   flex-wrap: wrap;
+  justify-content: center;
   gap: 6px;
-  margin-top: 8px;
+  margin-top: 10px;
 }
 
 .line-pill {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 4px 10px;
+  padding: 5px 11px;
   border-radius: 999px;
   font-size: 11px;
-  font-weight: 600;
-  background: rgba(30, 41, 59, 0.78);
-  border: 1px solid rgba(148, 163, 184, 0.25);
-  color: #94a3b8;
+  font-weight: 800;
+  background: rgba(251, 248, 238, 0.92);
+  border: 2px solid #ffffff;
+  color: #7a5a42;
+  box-shadow: 0 3px 0 rgba(58, 35, 19, 0.08);
 }
 
 .line-pill i {
-  width: 7px;
-  height: 7px;
+  width: 8px;
+  height: 8px;
   border-radius: 999px;
-  background: #64748b;
+  background: #cbbda0;
 }
 
 .line-pill.on {
-  border-color: rgba(52, 211, 153, 0.55);
-  background: rgba(16, 185, 129, 0.16);
-  color: #a7f3d0;
+  background: #eaf9ce;
+  border-color: #ffffff;
+  color: #3e6b08;
+  box-shadow: 0 3px 0 #88c417;
 }
 
 .line-pill.on i {
-  background: #10b981;
+  background: #88c417;
 }
 
-.pm-diag-strip {
-  display: flex;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 8px 12px;
-  border-radius: 12px;
-  background: rgba(15, 23, 42, 0.8);
-  border: 1px solid rgba(148, 163, 184, 0.18);
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-  color: #94a3b8;
-}
-
+/* WeChat Browser Permission Tip */
 .pm-wechat-banner {
-  margin-top: 12px;
+  margin-top: 10px;
   padding: 12px 14px;
-  border-radius: 14px;
-  background: rgba(245, 158, 11, 0.2);
-  border: 1px solid rgba(251, 191, 36, 0.6);
-  color: #fef08a;
+  border-radius: 18px;
+  background: #fff4cc;
+  border: 3px solid #f7c331;
+  box-shadow: 0 4px 0 #d69c0d;
+  color: #3a2313;
   font-size: 13px;
+  font-weight: 700;
   line-height: 1.45;
 }
 
+/* Main Vertical Stack */
 .pm-main {
   flex: 1;
   display: flex;
   flex-direction: column;
   align-items: stretch;
   justify-content: center;
-  gap: 14px;
-  padding: 18px 0 8px;
-  max-width: 440px;
-  width: 100%;
-  margin: 0 auto;
+  gap: 12px;
+  padding: 14px 0 8px;
 }
 
+/* Joyful Cartoon Decibel Ring */
 .pm-db-ring {
   align-self: center;
-  width: 224px;
-  height: 224px;
+  width: 204px;
+  height: 204px;
   border-radius: 999px;
-  border: 6px solid #38bdf8;
-  background: radial-gradient(circle at 50% 40%, #10243f 0%, #07101d 75%);
+  border: 8px solid #3ccbe0;
+  background: #ffffff;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 5px;
   transition:
     border-color 100ms ease,
-    box-shadow 100ms ease;
+    box-shadow 100ms ease,
+    transform 100ms ease;
+}
+
+.pm-db-ring.is-burst {
+  transform: scale(1.04);
 }
 
 .pm-db-val {
-  font-size: 56px;
+  font-size: 52px;
   line-height: 1;
-  font-weight: 800;
+  font-weight: 900;
   font-variant-numeric: tabular-nums;
+  color: #3a2313;
 }
 
 .pm-db-unit {
   font-size: 14px;
-  font-weight: 700;
-  color: #e2e8f0;
+  font-weight: 900;
+  color: #3a2313;
+  padding: 3px 12px;
+  border-radius: 999px;
+  background: #fbf8ee;
 }
 
 .pm-db-meta {
   font-size: 11px;
-  color: #94a3b8;
+  font-weight: 700;
+  color: #7a5a42;
   text-align: center;
+  padding: 0 12px;
 }
 
+/* Chunky Decibel Progress Bar */
 .pm-bar-track {
   width: 100%;
-  height: 14px;
+  height: 16px;
   border-radius: 999px;
-  background: rgba(15, 23, 42, 0.9);
-  border: 1px solid rgba(148, 163, 184, 0.24);
+  background: #fbf8ee;
+  border: 3px solid #ffffff;
+  box-shadow: 0 4px 0 rgba(58, 35, 19, 0.12);
   overflow: hidden;
 }
 
@@ -186,33 +245,143 @@
     background-color 100ms ease;
 }
 
-.pm-primary-btn {
-  min-height: 70px;
-  padding: 0 18px;
-  border-radius: 20px;
-  border: none;
-  font-size: 17px;
+/* 4-Animal Remote Switcher Card */
+.pm-animal-card {
+  padding: 10px 12px 12px;
+  border-radius: 24px;
+  background: #fbf8ee;
+  border: 3px solid #ffffff;
+  box-shadow:
+    0 6px 0 #d9cfaf,
+    0 10px 20px rgba(58, 35, 19, 0.12);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pm-animal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 900;
+  color: #3a2313;
+  padding: 0 2px;
+}
+
+.pm-animal-toast {
+  font-size: 11px;
   font-weight: 800;
+  color: #1689fc;
+  text-align: right;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pm-animal-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.pm-animal-btn {
+  min-height: 60px;
+  padding: 6px 4px;
+  border-radius: 18px;
+  border: none;
+  background: #ffffff;
+  color: #3a2313;
+  box-shadow: 0 4px 0 #cfe8f6;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  font-family: inherit;
   cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: manipulation;
+  transition:
+    transform 80ms ease,
+    box-shadow 80ms ease,
+    background-color 100ms ease;
+}
+
+.pm-animal-btn:active {
+  transform: translateY(3px);
+  box-shadow: 0 1px 0 #cfe8f6;
+}
+
+.pm-animal-btn.active {
+  background: #1689fc;
+  color: #ffffff;
+  box-shadow: 0 4px 0 #0d6dd6;
+}
+
+.pm-animal-btn.active:active {
+  box-shadow: 0 1px 0 #0d6dd6;
+}
+
+.pm-animal-emoji {
+  font-size: 22px;
+  line-height: 1;
+}
+
+.pm-animal-label {
+  font-size: 12px;
+  font-weight: 900;
+}
+
+/* Chunky Primary Mic Toggle Button */
+.pm-primary-btn {
+  min-height: 68px;
+  padding: 0 18px;
+  border-radius: 999px;
+  border: 3px solid #ffffff;
+  font-family: inherit;
+  font-size: 17px;
+  font-weight: 900;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: manipulation;
+  transition:
+    transform 80ms ease,
+    box-shadow 80ms ease;
 }
 
 .pm-primary-btn.start {
-  background: linear-gradient(135deg, #22c55e, #0ea5e9);
-  color: #03151d;
-  box-shadow: 0 6px 0 #0a6d62;
+  background: #88c417;
+  color: #ffffff;
+  box-shadow:
+    0 6px 0 #5b8909,
+    0 12px 22px rgba(58, 35, 19, 0.16);
 }
 
 .pm-primary-btn.stop {
-  background: #ef4444;
-  color: #fff;
-  box-shadow: 0 6px 0 #991b1b;
+  background: #ff5447;
+  color: #ffffff;
+  box-shadow:
+    0 6px 0 #c62e23,
+    0 12px 22px rgba(198, 46, 35, 0.24);
 }
 
-.pm-primary-btn:active,
-.pm-pulse-btn:active {
-  transform: translateY(2px) scale(0.98);
+.pm-primary-btn:active {
+  transform: translateY(3px);
 }
 
+.pm-primary-btn.start:active {
+  box-shadow: 0 3px 0 #5b8909;
+}
+
+.pm-primary-btn.stop:active {
+  box-shadow: 0 3px 0 #c62e23;
+}
+
+/* Capture Mode Switcher */
 .pm-mode-row {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -220,57 +389,110 @@
 }
 
 .pm-mode-btn {
-  min-height: 50px;
-  border-radius: 14px;
-  border: 1px solid rgba(148, 163, 184, 0.28);
-  background: rgba(15, 28, 48, 0.85);
-  color: #cbd5e1;
+  min-height: 56px;
+  padding: 0 10px;
+  border-radius: 18px;
+  border: 3px solid #ffffff;
+  background: #fbf8ee;
+  color: #3a2313;
+  font-family: inherit;
   font-size: 13px;
-  font-weight: 700;
+  font-weight: 900;
+  box-shadow: 0 4px 0 #dfd5b7;
   cursor: pointer;
+  touch-action: manipulation;
+  transition:
+    transform 80ms ease,
+    box-shadow 80ms ease;
 }
 
 .pm-mode-btn.active {
-  border-color: #38bdf8;
-  background: rgba(14, 165, 233, 0.25);
-  color: #f0f9ff;
+  background: #1689fc;
+  color: #ffffff;
+  box-shadow: 0 4px 0 #0d6dd6;
 }
 
+.pm-mode-btn:active {
+  transform: translateY(3px);
+}
+
+.pm-mode-btn:active:not(.active) {
+  box-shadow: 0 1px 0 #dfd5b7;
+}
+
+.pm-mode-btn.active:active {
+  box-shadow: 0 1px 0 #0d6dd6;
+}
+
+/* Error Notice */
 .pm-error-box {
   padding: 12px 14px;
-  border-radius: 14px;
-  background: rgba(239, 68, 68, 0.16);
-  border: 1px solid rgba(248, 113, 113, 0.5);
-  color: #fecaca;
+  border-radius: 18px;
+  background: #ffece9;
+  border: 3px solid #ff6b35;
+  color: #9e270c;
   font-size: 13px;
+  font-weight: 800;
   line-height: 1.45;
 }
 
+/* 96 dB Hold-to-Test Pulse Button */
 .pm-pulse-btn {
-  min-height: 62px;
+  min-height: 60px;
   padding: 0 16px;
-  border-radius: 18px;
-  border: 2px solid rgba(251, 146, 60, 0.65);
-  background: rgba(249, 115, 22, 0.2);
-  color: #ffedd5;
+  border-radius: 999px;
+  border: 3px solid #ffffff;
+  background: #ff6b35;
+  color: #ffffff;
+  font-family: inherit;
   font-size: 14px;
-  font-weight: 700;
+  font-weight: 900;
+  box-shadow:
+    0 6px 0 #d94e1f,
+    0 10px 20px rgba(217, 78, 31, 0.25);
   cursor: pointer;
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
+  transition:
+    transform 80ms ease,
+    box-shadow 80ms ease,
+    background-color 80ms ease;
 }
 
+.pm-pulse-btn:active,
 .pm-pulse-btn.active {
-  background: #f97316;
-  color: #1c0800;
-  box-shadow: 0 0 24px rgba(249, 115, 22, 0.65);
+  transform: translateY(3px);
+  background: #f7c331;
+  color: #3a2313;
+  box-shadow:
+    0 3px 0 #d69c0d,
+    0 0 24px rgba(247, 195, 49, 0.72);
+}
+
+/* Compact Diagnostics Strip */
+.pm-diag-strip {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 14px;
+  background: rgba(251, 248, 238, 0.9);
+  border: 2px solid #ffffff;
+  font-size: 11px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: #6b4e37;
 }
 
 .pm-tip {
-  margin: 4px 0 0;
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 14px;
+  background: rgba(251, 248, 238, 0.85);
   font-size: 12px;
-  line-height: 1.5;
-  color: #94a3b8;
+  font-weight: 800;
+  line-height: 1.45;
+  color: #3a2313;
   text-align: center;
 }

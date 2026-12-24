@@ -3,6 +3,7 @@ import {
   classifyDecibelTier,
   microphoneEngine,
   PhoneMicSender,
+  type DecibelTier,
   type MicCaptureMode,
   type MicStatus,
   type PhoneSenderSnapshot,
@@ -12,11 +13,86 @@ interface PhoneMicControllerProps {
   roomId: string;
 }
 
+type RemoteAnimalOption = {
+  id: 'giraffe' | 'rabbit' | 'elephant' | 'monkey';
+  emoji: string;
+  label: string;
+};
+
+const REMOTE_ANIMALS: readonly RemoteAnimalOption[] = [
+  { id: 'giraffe', emoji: '🦒', label: '长颈鹿' },
+  { id: 'rabbit', emoji: '🐰', label: '兔子' },
+  { id: 'elephant', emoji: '🐘', label: '大象' },
+  { id: 'monkey', emoji: '🐵', label: '猴子' },
+] as const;
+
+const CARTOON_TIER_COLORS: Record<DecibelTier, string> = {
+  calm: '#3CCBE0',
+  talk: '#88C417',
+  shout: '#F7C331',
+  burst: '#FF6B35',
+};
+
 const WAVE_SAMPLES = 32;
 
 function isWeChatBrowser(): boolean {
   if (typeof navigator === 'undefined') return false;
   return /MicroMessenger/i.test(navigator.userAgent);
+}
+
+function PhoneCartoonBackdropSvg() {
+  return (
+    <svg
+      className="pm-bg-scene"
+      viewBox="0 0 430 932"
+      preserveAspectRatio="xMidYMid slice"
+      aria-hidden="true"
+    >
+      {/* Sky Cyan */}
+      <rect width="430" height="932" fill="#3CCBE0" />
+
+      {/* Puffy Flat White Clouds */}
+      <g fill="#FFFFFF" opacity="0.95">
+        <circle cx="62" cy="78" r="28" />
+        <circle cx="94" cy="70" r="36" />
+        <circle cx="130" cy="80" r="26" />
+        <rect x="34" y="80" width="122" height="28" rx="14" />
+
+        <circle cx="332" cy="122" r="24" />
+        <circle cx="364" cy="112" r="32" />
+        <circle cx="398" cy="122" r="24" />
+        <rect x="308" y="122" width="114" height="26" rx="13" />
+      </g>
+
+      {/* Rolling Grassy Bottom Hills */}
+      <path
+        d="M-30 660 Q140 578 300 638 T460 618 L460 960 L-30 960 Z"
+        fill="#A8DC3B"
+      />
+      <path
+        d="M-30 730 Q180 658 340 718 T460 704 L460 960 L-30 960 Z"
+        fill="#88C417"
+      />
+      <path
+        d="M-30 820 Q210 778 460 828 L460 960 L-30 960 Z"
+        fill="#73B512"
+      />
+
+      {/* Playful Grass Dots */}
+      <circle cx="72" cy="744" r="5" fill="#DDF57A" />
+      <circle cx="364" cy="702" r="6" fill="#F7C331" />
+      <circle cx="318" cy="842" r="5" fill="#DDF57A" />
+      <circle cx="110" cy="868" r="4" fill="#F7C331" />
+
+      {/* Corner Dark-Green Tropical Leaves */}
+      <g fill="#3E6B08" opacity="0.82">
+        <ellipse cx="14" cy="898" rx="48" ry="22" transform="rotate(-34 14 898)" />
+        <ellipse cx="52" cy="924" rx="42" ry="18" transform="rotate(-16 52 924)" />
+        <ellipse cx="416" cy="898" rx="48" ry="22" transform="rotate(34 416 898)" />
+        <ellipse cx="378" cy="924" rx="42" ry="18" transform="rotate(16 378 924)" />
+      </g>
+    </svg>
+  );
 }
 
 export function PhoneMicController({ roomId }: PhoneMicControllerProps) {
@@ -45,6 +121,9 @@ export function PhoneMicController({ roomId }: PhoneMicControllerProps) {
   const [audioCtxState, setAudioCtxState] = useState<string>('idle');
   const [pitchHz, setPitchHz] = useState<number | null>(null);
   const [isPulsing, setIsPulsing] = useState(false);
+  const [selectedAnimal, setSelectedAnimal] =
+    useState<RemoteAnimalOption['id']>('giraffe');
+  const [animalToast, setAnimalToast] = useState<string | null>(null);
 
   const inWeChat = isWeChatBrowser();
 
@@ -200,7 +279,23 @@ export function PhoneMicController({ roomId }: PhoneMicControllerProps) {
     });
   };
 
+  const handleSelectAnimal = (animal: RemoteAnimalOption) => {
+    microphoneEngine.resumeIfNeeded();
+    setSelectedAnimal(animal.id);
+    const sent = (
+      senderRef.current as unknown as {
+        sendAnimalCommand?: (a: string) => boolean;
+      } | null
+    )?.sendAnimalCommand?.(animal.id);
+    setAnimalToast(
+      sent
+        ? `已遥控车机切换：${animal.emoji} ${animal.label}`
+        : `已选中 ${animal.emoji} ${animal.label}（连接车机后同步）`,
+    );
+  };
+
   const tier = classifyDecibelTier(displayDb);
+  const ringColor = CARTOON_TIER_COLORS[tier.tier];
   const meterPct = Math.max(0, Math.min(100, ((displayDb - 30) / 80) * 100));
 
   return (
@@ -208,132 +303,162 @@ export function PhoneMicController({ roomId }: PhoneMicControllerProps) {
       className="pm-root"
       onPointerDown={() => microphoneEngine.resumeIfNeeded()}
     >
-      <header className="pm-header">
-        <div className="pm-brand">
-          <span
-            className="pm-dot"
-            style={{ background: connSnap.carPaired ? '#10b981' : '#f59e0b' }}
-          />
-          <strong>无线喊麦手柄 v3</strong>
-          <span className="pm-room-badge">#{roomId}</span>
-        </div>
-        <div className="pm-conn-status">
-          {connSnap.carPaired ? (
-            <span className="pm-ok">
-              已连车机 {connSnap.rttMs !== null ? `· ${connSnap.rttMs}ms` : ''}
-            </span>
-          ) : connSnap.brokerStatus === 'connected' ? (
-            <span className="pm-wait">线路已通 · 等车机</span>
-          ) : (
-            <span className="pm-wait">三线连接中...</span>
-          )}
-        </div>
-      </header>
+      <PhoneCartoonBackdropSvg />
 
-      {/* 3-line parallel mesh live indicator strip */}
-      <div className="pm-lines-strip">
-        {connSnap.lines.map((line) => (
-          <span
-            key={line.id}
-            className={`line-pill ${line.status === 'connected' ? 'on' : ''}`}
-          >
-            <i />
-            {line.label}
-          </span>
-        ))}
-      </div>
-
-      {inWeChat &&
-        (micStatus === 'denied' ||
-          micStatus === 'unsupported' ||
-          micStatus === 'error') && (
-          <div className="pm-wechat-banner">
-            微信内置浏览器可能限制录音权限！请点右上角 <strong>···</strong>{' '}
-            选择「<strong>在默认浏览器 / Safari 中打开</strong>」。
+      <div className="pm-content">
+        <header className="pm-header">
+          <div className="pm-brand">
+            <span
+              className="pm-dot"
+              style={{ background: connSnap.carPaired ? '#88C417' : '#F7C331' }}
+            />
+            <strong>📢 掌上大喇叭手柄</strong>
+            <span className="pm-room-badge">#{roomId}</span>
           </div>
-        )}
+          <div className="pm-conn-status">
+            {connSnap.carPaired ? (
+              <span className="pm-ok">
+                已连车机 {connSnap.rttMs !== null ? `· ${connSnap.rttMs}ms` : ''}
+              </span>
+            ) : connSnap.brokerStatus === 'connected' ? (
+              <span className="pm-wait">线路已通 · 等车机</span>
+            ) : (
+              <span className="pm-wait">三线连接中...</span>
+            )}
+          </div>
+        </header>
 
-      <main className="pm-main">
-        <div
-          className="pm-db-ring"
-          style={{
-            borderColor: tier.color,
-            boxShadow: `0 0 ${Math.round(12 + meterPct * 0.4)}px ${tier.color}55`,
-          }}
-        >
-          <span className="pm-db-val" style={{ color: tier.color }}>
-            {displayDb.toFixed(1)}
-          </span>
-          <span className="pm-db-unit">dB · {tier.label}</span>
-          <span className="pm-db-meta">
-            峰值 {peakDb.toFixed(1)} dB {pitchHz ? `· ${pitchHz}Hz` : ''} · 发{' '}
-            {connSnap.sentCount} 包
-          </span>
+        {/* 3-line parallel mesh live indicator strip */}
+        <div className="pm-lines-strip">
+          {connSnap.lines.map((line) => (
+            <span
+              key={line.id}
+              className={`line-pill ${line.status === 'connected' ? 'on' : ''}`}
+            >
+              <i />
+              {line.label}
+            </span>
+          ))}
         </div>
 
-        <div className="pm-bar-track">
+        {inWeChat &&
+          (micStatus === 'denied' ||
+            micStatus === 'unsupported' ||
+            micStatus === 'error') && (
+            <div className="pm-wechat-banner">
+              微信内置浏览器可能限制录音权限！请点右上角 <strong>···</strong>{' '}
+              选择「<strong>在默认浏览器 / Safari 中打开</strong>」。
+            </div>
+          )}
+
+        <main className="pm-main">
+          {/* Joyful Flat-Cartoon Decibel Ring */}
           <div
-            className="pm-bar-fill"
-            style={{ width: `${meterPct}%`, backgroundColor: tier.color }}
-          />
-        </div>
+            className={`pm-db-ring ${tier.tier === 'burst' ? 'is-burst' : ''}`}
+            style={{
+              borderColor: ringColor,
+              boxShadow: `0 8px 0 #CFE8F6, 0 0 ${Math.round(10 + meterPct * 0.35)}px ${ringColor}66`,
+            }}
+          >
+            <span className="pm-db-val" style={{ color: tier.tier === 'calm' ? '#3A2313' : ringColor }}>
+              {displayDb.toFixed(1)}
+            </span>
+            <span className="pm-db-unit">dB · {tier.label}</span>
+            <span className="pm-db-meta">
+              峰值 {peakDb.toFixed(1)} dB {pitchHz ? `· ${pitchHz}Hz` : ''} · 发{' '}
+              {connSnap.sentCount} 包
+            </span>
+          </div>
 
-        <div className="pm-diag-strip">
-          <span>麦状态: {micStatus}</span>
-          <span>AudioCtx: {audioCtxState}</span>
-          <span>本机RMS: {localRms.toFixed(4)}</span>
-        </div>
+          <div className="pm-bar-track">
+            <div
+              className="pm-bar-fill"
+              style={{ width: `${meterPct}%`, backgroundColor: ringColor }}
+            />
+          </div>
 
-        <button
-          type="button"
-          className={`pm-primary-btn ${micStatus === 'active' ? 'stop' : 'start'}`}
-          onClick={() => void handleToggleMic()}
-        >
-          {micStatus === 'active'
-            ? '⏹ 停止无线喊麦'
-            : micStatus === 'starting'
-              ? '正在请求手机麦克风...'
-              : '🎙️ 开启手机麦克风当无线喊麦器'}
-        </button>
+          {/* 4-Animal Remote Switcher Bar for Back-Seat Passengers */}
+          <section className="pm-animal-card" aria-label="遥控切换车机动物">
+            <div className="pm-animal-header">
+              <span>🐾 遥控切换大屏动物</span>
+              {animalToast && <span className="pm-animal-toast">{animalToast}</span>}
+            </div>
+            <div className="pm-animal-grid">
+              {REMOTE_ANIMALS.map((animal) => (
+                <button
+                  key={animal.id}
+                  type="button"
+                  className={`pm-animal-btn ${selectedAnimal === animal.id ? 'active' : ''}`}
+                  onClick={() => handleSelectAnimal(animal)}
+                >
+                  <span className="pm-animal-emoji">{animal.emoji}</span>
+                  <span className="pm-animal-label">{animal.label}</span>
+                </button>
+              ))}
+            </div>
+          </section>
 
-        <div className="pm-mode-row">
+          {/* Primary Mic Button */}
           <button
             type="button"
-            className={`pm-mode-btn ${micMode === 'raw-breath' ? 'active' : ''}`}
-            onClick={() => void handleSwitchMode('raw-breath')}
+            className={`pm-primary-btn ${micStatus === 'active' ? 'stop' : 'start'}`}
+            onClick={() => void handleToggleMic()}
           >
-            吹气/呐喊 (关降噪)
+            {micStatus === 'active'
+              ? '⏹ 停止无线喊麦'
+              : micStatus === 'starting'
+                ? '正在请求手机麦克风...'
+                : '🎙️ 开启手机麦克风当无线喊麦器'}
           </button>
+
+          {/* Mic Capture Mode Row */}
+          <div className="pm-mode-row">
+            <button
+              type="button"
+              className={`pm-mode-btn ${micMode === 'raw-breath' ? 'active' : ''}`}
+              onClick={() => void handleSwitchMode('raw-breath')}
+            >
+              吹气/呐喊 (关降噪)
+            </button>
+            <button
+              type="button"
+              className={`pm-mode-btn ${micMode === 'voice-clean' ? 'active' : ''}`}
+              onClick={() => void handleSwitchMode('voice-clean')}
+            >
+              人声模式 (开降噪)
+            </button>
+          </div>
+
+          {micError && <div className="pm-error-box">{micError}</div>}
+
+          {/* 96 dB Hold-to-Test Pulse Button */}
           <button
             type="button"
-            className={`pm-mode-btn ${micMode === 'voice-clean' ? 'active' : ''}`}
-            onClick={() => void handleSwitchMode('voice-clean')}
+            className={`pm-pulse-btn ${isPulsing ? 'active' : ''}`}
+            onPointerDown={handlePulseStart}
+            onPointerUp={handlePulseEnd}
+            onPointerLeave={handlePulseEnd}
+            onPointerCancel={handlePulseEnd}
           >
-            人声模式 (开降噪)
+            {isPulsing
+              ? '🔥 正在向车机狂喷 96 dB 测试声波！'
+              : '🔥 按住测试 96 dB 狂吼信号（免开麦秒测三线）'}
           </button>
-        </div>
 
-        {micError && <div className="pm-error-box">{micError}</div>}
+          {/* Live Diagnostics Strip */}
+          <div className="pm-diag-strip">
+            <span>麦状态: {micStatus}</span>
+            <span>AudioCtx: {audioCtxState}</span>
+            <span>本机RMS: {localRms.toFixed(4)}</span>
+          </div>
 
-        <button
-          type="button"
-          className={`pm-pulse-btn ${isPulsing ? 'active' : ''}`}
-          onPointerDown={handlePulseStart}
-          onPointerUp={handlePulseEnd}
-          onPointerLeave={handlePulseEnd}
-          onPointerCancel={handlePulseEnd}
-        >
-          {isPulsing
-            ? '🔥 正在向车机狂喷 96 dB 测试声波！'
-            : '🔥 按住测试 96 dB 狂吼信号（免开麦秒测三线）'}
-        </button>
-
-        <p className="pm-tip">
-          {connSnap.lastLineLabel
-            ? `当前最快通路：${connSnap.lastLineLabel}。保持本页亮屏对着手机吼，车机大屏会同步跳动！`
-            : '三线全并发（443穿透 + 国内EMQX + 全球EMQX），任一亮绿灯即可实时互通。'}
-        </p>
-      </main>
+          <p className="pm-tip">
+            {connSnap.lastLineLabel
+              ? `当前最快通路：${connSnap.lastLineLabel}。保持本页亮屏对着手机吼，车机大屏会同步跳动！`
+              : '三线全并发（443穿透 + 国内EMQX + 全球EMQX），任一亮绿灯即可实时互通。'}
+          </p>
+        </main>
+      </div>
     </div>
   );
 }
