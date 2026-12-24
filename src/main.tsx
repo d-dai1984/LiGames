@@ -1,0 +1,27 @@
+import { StrictMode } from 'react';
+import { createRoot } from 'react-dom/client';
+import { App } from './App';
+import './styles/cockpit.css';
+import './styles/mic-verifier.css';
+
+// Prevent browser-level pinch zoom / double-tap gesture interference in in-car Chromium WebViews
+if (typeof window !== 'undefined') {
+  window.addEventListener(
+    'gesturestart',
+    (event) => {
+      event.preventDefault();
+    },
+    { passive: false },
+  );
+}
+
+const rootEl = document.getElementById('root');
+if (!rootEl) {
+  throw new Error('Missing #root mount element');
+}
+
+createRoot(rootEl).render(
+  <StrictMode>
+    <App />
+  </StrictMode>,
+);
