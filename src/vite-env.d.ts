@@ -1,2 +1,4 @@
 /// <reference types="vite/client" />
 /// <reference types="@react-three/fiber" />
+
+declare const __APP_BUILD_ID__: string;

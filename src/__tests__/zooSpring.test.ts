@@ -247,10 +247,10 @@ describe('Decibel Zoo V3 differentiated sensitivity, taunt, spring physics & Rem
     expect(spiked.stretch).toBeGreaterThanOrEqual(-0.18);
   });
 
-  it('bumps phone join URL to v=7 and deduplicates remote animal commands across parallel lines', () => {
+  it('generates a clean versionless phone join URL and deduplicates remote animal commands across parallel lines', () => {
     const url = buildPhoneJoinUrl('ROOM88');
     expect(url).toContain('room=ROOM88');
-    expect(url).toContain('v=7');
+    expect(url).not.toContain('v=');
 
     const globalReceived: RemoteAnimalId[] = [];
     const unsubscribe = onRemoteAnimalCommand((animal) => {

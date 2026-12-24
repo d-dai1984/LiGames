@@ -8,9 +8,33 @@ const runtimeEnv = (
 const enableHttps =
   runtimeEnv?.VITE_HTTPS === 'true' || runtimeEnv?.VITE_HTTPS === '1';
 
+const appBuildId = Date.now().toString(36);
+
+const versionManifestPlugin = {
+  name: 'version-manifest',
+  generateBundle(this: {
+    emitFile: (asset: {
+      type: 'asset';
+      fileName: string;
+      source: string;
+    }) => void;
+  }) {
+    this.emitFile({
+      type: 'asset',
+      fileName: 'version.json',
+      source: JSON.stringify({ buildId: appBuildId }),
+    });
+  },
+};
+
 export default defineConfig({
   base: './',
-  plugins: enableHttps ? [react(), basicSsl()] : [react()],
+  define: {
+    __APP_BUILD_ID__: JSON.stringify(appBuildId),
+  },
+  plugins: enableHttps
+    ? [react(), versionManifestPlugin, basicSsl()]
+    : [react(), versionManifestPlugin],
   server: {
     host: true,
     port: enableHttps ? 5174 : 5173,

@@ -154,14 +154,13 @@ export function rotateRoomId(): string {
 
 export function buildPhoneJoinUrl(roomId: string): string {
   if (typeof window === 'undefined') {
-    return `?role=phone&room=${encodeURIComponent(roomId)}&v=7`;
+    return `?role=phone&room=${encodeURIComponent(roomId)}`;
   }
   const url = new URL(window.location.href);
   url.search = '';
   url.hash = '';
   url.searchParams.set('role', 'phone');
   url.searchParams.set('room', roomId);
-  url.searchParams.set('v', '7');
   return url.toString();
 }
 
