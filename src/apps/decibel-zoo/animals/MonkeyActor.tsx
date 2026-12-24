@@ -2,13 +2,49 @@ import { useEffect, useMemo, useRef, type JSX } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { clampFrameDelta } from '../../../systems/viewport/cameraMath';
-import { CartoonFaceRig, type FaceRigFrameSnapshot } from '../scene/CartoonFaceRig';
+import { CartoonFaceRig } from '../scene/CartoonFaceRig';
 
-export interface MonkeyActorProps {
-  frameRef: { current: FaceRigFrameSnapshot };
+export type EasterEggId =
+  | 'dodge-poke'
+  | 'tickle-laugh'
+  | 'pinch-squash'
+  | 'dizzy-spin'
+  | 'sneeze-blast'
+  | 'boop-boing'
+  | 'three-finger-disco'
+  | 'pat-sleep-bubble';
+
+export interface AnimalEasterEggFrame {
+  activeEgg: EasterEggId | null;
+  eggProgress: number;
+  eggPhase: 'idle' | 'windup' | 'active';
+  dodgeX: number;
+  dodgeY: number;
+  dodgeTilt: number;
+  squashX: number;
+  squashY: number;
+  comicBubbleText: string | null;
 }
 
-const STEAM_COUNT = 18;
+export interface ActorFrameSnapshot {
+  db: number;
+  stretch: number;
+  jitter: number;
+  burstCharge: number;
+  isBursting: boolean;
+  tier: 'calm' | 'talk' | 'shout' | 'burst';
+  egg?: AnimalEasterEggFrame;
+}
+
+export interface AnimalActorProps {
+  frameRef: { current: ActorFrameSnapshot };
+  position?: [number, number, number];
+  scale?: number;
+}
+
+export type MonkeyActorProps = AnimalActorProps;
+
+const STEAM_COUNT = 22;
 const RADAR_RING_COUNT = 4;
 
 interface SteamPuff {
@@ -41,18 +77,17 @@ function createRoundedRectGeometry(
   shape.lineTo(-hw, -hh + r);
   shape.quadraticCurveTo(-hw, -hh, -hw + r, -hh);
   shape.closePath();
-  return new THREE.ShapeGeometry(shape, 14);
+  return new THREE.ShapeGeometry(shape, 16);
 }
 
 function createCurlyTailGeometry(): THREE.ShapeGeometry {
-  // Playful flat S-curved cartoon monkey tail
   const curve = new THREE.CatmullRomCurve3([
     new THREE.Vector3(0, 0, 0),
-    new THREE.Vector3(0.75, -0.15, 0),
-    new THREE.Vector3(1.38, 0.35, 0),
-    new THREE.Vector3(1.56, 1.05, 0),
-    new THREE.Vector3(1.22, 1.48, 0),
-    new THREE.Vector3(0.92, 1.24, 0),
+    new THREE.Vector3(0.72, -0.15, 0),
+    new THREE.Vector3(1.32, 0.34, 0),
+    new THREE.Vector3(1.48, 1.0, 0),
+    new THREE.Vector3(1.16, 1.4, 0),
+    new THREE.Vector3(0.88, 1.18, 0),
   ]);
   const pts = curve.getPoints(28);
   const halfThick = 0.11;
@@ -89,7 +124,6 @@ function createCurlyTailGeometry(): THREE.ShapeGeometry {
 }
 
 function createSteamCloudGeometry(): THREE.ShapeGeometry {
-  // Simple star-shaped polar outer envelope of 4 overlapping puffs (zero self-intersection)
   const lobes: readonly [number, number, number][] = [
     [-0.18, 0.0, 0.22],
     [0.18, 0.0, 0.22],
@@ -130,13 +164,23 @@ function createSteamCloudGeometry(): THREE.ShapeGeometry {
   return new THREE.ShapeGeometry(shape, 1);
 }
 
-export function MonkeyActor({ frameRef }: MonkeyActorProps): JSX.Element {
-  const rootRef = useRef<THREE.Group>(null);
+export function MonkeyActor({
+  frameRef,
+  position = [0, 0, 0],
+  scale = 1,
+}: MonkeyActorProps): JSX.Element {
+  const actorRef = useRef<THREE.Group>(null);
+  const shadowRef = useRef<THREE.Mesh>(null);
   const bodyRef = useRef<THREE.Group>(null);
+  const neckRef = useRef<THREE.Mesh>(null);
   const headRef = useRef<THREE.Group>(null);
+  const muzzleRef = useRef<THREE.Mesh>(null);
+  const faceRigWrapRef = useRef<THREE.Group>(null);
   const tailRef = useRef<THREE.Group>(null);
   const leftArmRef = useRef<THREE.Group>(null);
   const rightArmRef = useRef<THREE.Group>(null);
+  const leftLegRef = useRef<THREE.Group>(null);
+  const rightLegRef = useRef<THREE.Group>(null);
 
   const leftEarRef = useRef<THREE.Group>(null);
   const rightEarRef = useRef<THREE.Group>(null);
@@ -150,7 +194,6 @@ export function MonkeyActor({ frameRef }: MonkeyActorProps): JSX.Element {
   const steamRefs = useRef<(THREE.Mesh | null)[]>([]);
   const steamMatRefs = useRef<(THREE.MeshBasicMaterial | null)[]>([]);
 
-  // Pre-allocated THREE.Color scratch objects (zero GC in useFrame)
   const colorsRef = useRef({
     cocoa: new THREE.Color('#9C6234'),
     tan: new THREE.Color('#F3C892'),
@@ -164,15 +207,49 @@ export function MonkeyActor({ frameRef }: MonkeyActorProps): JSX.Element {
     time: number;
     earInflation: number;
     earVel: number;
+    screamBlend: number;
+    hulaBlend: number;
     steamCooldown: number;
+    sneezeSteamed: boolean;
     seed: number;
+    dodgeX: number;
+    dodgeY: number;
+    dodgeTilt: number;
+    squashX: number;
+    squashY: number;
+    tickleBlend: number;
+    discoBlend: number;
+    sleepBlend: number;
+    dizzyBlend: number;
+    boopSquishX: number;
+    boopSquishY: number;
+    boopLift: number;
+    wasSleeping: boolean;
+    startleTimer: number;
     steam: SteamPuff[];
   }>({
     time: 0,
     earInflation: 1,
     earVel: 0,
+    screamBlend: 0,
+    hulaBlend: 0,
     steamCooldown: 0,
+    sneezeSteamed: false,
     seed: 41,
+    dodgeX: 0,
+    dodgeY: 0,
+    dodgeTilt: 0,
+    squashX: 1,
+    squashY: 1,
+    tickleBlend: 0,
+    discoBlend: 0,
+    sleepBlend: 0,
+    dizzyBlend: 0,
+    boopSquishX: 1,
+    boopSquishY: 1,
+    boopLift: 0,
+    wasSleeping: false,
+    startleTimer: 0,
     steam: Array.from({ length: STEAM_COUNT }, () => ({
       active: false,
       x: 0,
@@ -187,12 +264,13 @@ export function MonkeyActor({ frameRef }: MonkeyActorProps): JSX.Element {
 
   const geometries = useMemo(() => {
     const circle = new THREE.CircleGeometry(1, 28);
-    const body = createRoundedRectGeometry(1.75, 1.62, 0.82);
-    const arm = createRoundedRectGeometry(0.36, 1.05, 0.17);
-    const leg = createRoundedRectGeometry(0.42, 0.85, 0.2);
-    const foot = createRoundedRectGeometry(0.56, 0.3, 0.14);
-    const muzzle = createRoundedRectGeometry(1.42, 0.76, 0.37);
-    const hairCurl = createRoundedRectGeometry(0.22, 0.44, 0.11);
+    const body = createRoundedRectGeometry(1.74, 2.04, 0.84);
+    const neck = createRoundedRectGeometry(0.98, 1.0, 0.46);
+    const arm = createRoundedRectGeometry(0.36, 1.06, 0.17);
+    const leg = createRoundedRectGeometry(0.4, 0.82, 0.19);
+    const foot = createRoundedRectGeometry(0.54, 0.28, 0.13);
+    const muzzle = createRoundedRectGeometry(1.52, 0.84, 0.4);
+    const hairCurl = createRoundedRectGeometry(0.24, 0.48, 0.12);
     const tail = createCurlyTailGeometry();
     const radarRing = new THREE.RingGeometry(0.86, 1.0, 32);
     const steam = createSteamCloudGeometry();
@@ -200,6 +278,7 @@ export function MonkeyActor({ frameRef }: MonkeyActorProps): JSX.Element {
     return {
       circle,
       body,
+      neck,
       arm,
       leg,
       foot,
@@ -215,6 +294,7 @@ export function MonkeyActor({ frameRef }: MonkeyActorProps): JSX.Element {
     return () => {
       geometries.circle.dispose();
       geometries.body.dispose();
+      geometries.neck.dispose();
       geometries.arm.dispose();
       geometries.leg.dispose();
       geometries.foot.dispose();
@@ -232,7 +312,7 @@ export function MonkeyActor({ frameRef }: MonkeyActorProps): JSX.Element {
     return (st.seed - 1) / 2147483646;
   };
 
-  const spawnSteamPuff = (x: number, y: number, vx: number, vy: number, scale: number): void => {
+  const spawnSteamPuff = (x: number, y: number, vx: number, vy: number, scaleVal: number): void => {
     const list = animRef.current.steam;
     for (let i = 0; i < list.length; i += 1) {
       const p = list[i];
@@ -244,7 +324,7 @@ export function MonkeyActor({ frameRef }: MonkeyActorProps): JSX.Element {
         p.vy = vy;
         p.age = 0;
         p.life = 0.85 + nextRand() * 0.55;
-        p.baseScale = scale;
+        p.baseScale = scaleVal;
         break;
       }
     }
@@ -260,34 +340,162 @@ export function MonkeyActor({ frameRef }: MonkeyActorProps): JSX.Element {
     const stretch = Math.max(0, Math.min(1.4, snap.stretch));
     const jitter = Math.max(0, Math.min(2, snap.jitter));
     const isBursting = snap.isBursting;
+    const isShout = snap.tier === 'shout' || isBursting;
 
-    // Oversized Round Ears inflate 2.5x - 4.0x like pressurized radar balloons!
-    const targetInflation = 1.0 + stretch * 2.15 + (isBursting ? 0.8 : 0);
-    const acc = (targetInflation - state.earInflation) * 96 - state.earVel * 7.4;
-    state.earVel += acc * dt;
-    state.earInflation = Math.max(0.92, state.earInflation + state.earVel * dt);
+    const egg = snap.egg;
+    const activeEgg = egg?.activeEgg ?? null;
+    const eggPhase = egg?.eggPhase ?? 'idle';
+    const eggProgress = Math.max(0, Math.min(1, egg?.eggProgress ?? 0));
 
-    const balloonPulse =
-      isBursting || snap.tier === 'shout'
-        ? Math.sin(state.time * 32) * (0.08 + jitter * 0.07)
+    // Startled jump if sleep bubble is interrupted into burst/shout/poke
+    const isSleeping = activeEgg === 'pat-sleep-bubble';
+    if (
+      state.wasSleeping &&
+      !isSleeping &&
+      (isBursting || snap.tier === 'shout' || activeEgg === 'dodge-poke')
+    ) {
+      state.startleTimer = 0.52;
+    }
+    state.wasSleeping = isSleeping;
+    if (state.startleTimer > 0) {
+      state.startleTimer = Math.max(0, state.startleTimer - dt);
+    }
+    const startleU = state.startleTimer > 0 ? 1 - state.startleTimer / 0.52 : 0;
+    const startleJump = state.startleTimer > 0 ? Math.sin(startleU * Math.PI) * 0.96 : 0;
+
+    // Smooth blends for Scream pose, Hula dance, and 8 Easter Eggs
+    const blendRate = Math.min(1, dt * 11);
+    state.tickleBlend += ((activeEgg === 'tickle-laugh' ? 1 : 0) - state.tickleBlend) * blendRate;
+    state.discoBlend += ((activeEgg === 'three-finger-disco' ? 1 : 0) - state.discoBlend) * blendRate;
+    state.sleepBlend += ((isSleeping ? 1 : 0) - state.sleepBlend) * Math.min(1, dt * 7);
+    state.dizzyBlend += ((activeEgg === 'dizzy-spin' ? 1 : 0) - state.dizzyBlend) * blendRate;
+
+    const tgtScream =
+      (isShout || stretch > 0.55) && activeEgg !== 'tickle-laugh' && activeEgg !== 'three-finger-disco'
+        ? Math.min(1, isBursting ? 1 : Math.max(0.75, stretch))
         : 0;
-    const earScale = state.earInflation + balloonPulse;
+    state.screamBlend += (tgtScream - state.screamBlend) * Math.min(1, dt * 14);
+    state.hulaBlend += ((isBursting ? 1 : 0) - state.hulaBlend) * Math.min(1, dt * 11);
 
-    // Ears slide outward along X as they balloon so they frame the head hilariously
-    const earOffsetX = 0.88 + (state.earInflation - 1) * 0.34;
+    // Dodge-poke targets
+    const dodgeRate = Math.min(1, dt * 22);
+    state.dodgeX += ((activeEgg === 'dodge-poke' ? (egg?.dodgeX ?? 0) : 0) - state.dodgeX) * dodgeRate;
+    state.dodgeY += ((activeEgg === 'dodge-poke' ? (egg?.dodgeY ?? 0) : 0) - state.dodgeY) * dodgeRate;
+    state.dodgeTilt +=
+      ((activeEgg === 'dodge-poke' ? (egg?.dodgeTilt ?? 0) : 0) - state.dodgeTilt) * dodgeRate;
+
+    // Pinch-squash targets
+    const squashRate = Math.min(1, dt * 18);
+    const tgtSquashX =
+      activeEgg === 'pinch-squash' ? Math.max(0.5, Math.min(1.9, egg?.squashX ?? 1)) : 1;
+    const tgtSquashY =
+      activeEgg === 'pinch-squash' ? Math.max(0.5, Math.min(1.85, egg?.squashY ?? 1)) : 1;
+    state.squashX += (tgtSquashX - state.squashX) * squashRate;
+    state.squashY += (tgtSquashY - state.squashY) * squashRate;
+
+    // Boop-boing pancake windup & rocket launch
+    let tgtBoopX = 1;
+    let tgtBoopY = 1;
+    let tgtBoopLift = 0;
+    if (activeEgg === 'boop-boing') {
+      if (eggPhase === 'windup') {
+        tgtBoopX = egg?.squashX ?? 1.45;
+        tgtBoopY = egg?.squashY ?? 0.48;
+      } else if (eggPhase === 'active') {
+        const p = eggProgress;
+        if (p < 0.66) {
+          const arc = Math.sin((p / 0.66) * Math.PI);
+          tgtBoopLift = arc * 2.45;
+          tgtBoopX = p < 0.2 ? 0.78 : 1 - arc * 0.1;
+          tgtBoopY = p < 0.2 ? 1.32 : 1 + arc * 0.14;
+        } else if (p < 0.88) {
+          const bounce = Math.sin(((p - 0.66) / 0.22) * Math.PI);
+          tgtBoopLift = bounce * 0.56;
+          tgtBoopX = p < 0.72 ? 1.24 : 1;
+          tgtBoopY = p < 0.72 ? 0.78 : 1;
+        } else {
+          tgtBoopLift = Math.sin(((p - 0.88) / 0.12) * Math.PI) * 0.14;
+        }
+      }
+    }
+    const boopRate = Math.min(1, dt * 20);
+    state.boopSquishX += (tgtBoopX - state.boopSquishX) * boopRate;
+    state.boopSquishY += (tgtBoopY - state.boopSquishY) * boopRate;
+    state.boopLift += (tgtBoopLift - state.boopLift) * Math.min(1, dt * 26);
+
+    // Sneeze-blast windup & explosive steam sneeze
+    let sneezeHeadX = 0;
+    let sneezeHeadY = 0;
+    let sneezeTilt = 0;
+    let sneezeRecoilX = 0;
+    let sneezeRecoilY = 0;
+    let sneezeScaleX = 1;
+    let sneezeScaleY = 1;
+    if (activeEgg === 'sneeze-blast') {
+      if (eggPhase === 'windup') {
+        state.sneezeSteamed = false;
+        const w = Math.min(1, 0.35 + eggProgress * 0.65);
+        sneezeHeadY = 0.22 * w;
+        sneezeHeadX = Math.sin(state.time * 62) * 0.055;
+        sneezeTilt = 0.28 * w + Math.sin(state.time * 54) * 0.04;
+        sneezeScaleX = 1 + 0.08 * w;
+        sneezeScaleY = 1 - 0.08 * w;
+      } else if (eggPhase === 'active') {
+        const snapWave = Math.sin(Math.min(1, eggProgress * 2.2) * Math.PI);
+        const decay = Math.max(0, 1 - eggProgress * 1.15);
+        sneezeHeadY = -0.3 * decay;
+        sneezeHeadX = 0.28 * decay;
+        sneezeTilt = -0.38 * decay;
+        sneezeRecoilX = -0.4 * snapWave;
+        sneezeRecoilY = 0.56 * snapWave;
+        if (!state.sneezeSteamed) {
+          for (let k = 0; k < 6; k += 1) {
+            spawnSteamPuff(
+              (nextRand() - 0.5) * 0.6,
+              3.4 + nextRand() * 0.5,
+              (nextRand() - 0.5) * 2.6,
+              2.2 + nextRand() * 1.8,
+              0.75 + nextRand() * 0.5,
+            );
+          }
+          state.sneezeSteamed = true;
+        }
+      }
+    } else {
+      state.sneezeSteamed = false;
+    }
+
+    // Oversized Round Ears inflate 2.5x - 3.6x into giant glowing red radar balloons!
+    const targetInflation = 1.0 + stretch * 1.85 + (isBursting ? 0.72 : 0) + startleJump * 0.35;
+    const acc = (targetInflation - state.earInflation) * 96 - state.earVel * 7.2;
+    state.earVel += acc * dt;
+    state.earInflation = Math.max(0.88, state.earInflation + state.earVel * dt);
+
+    const balloonPulse = isShout ? Math.sin(state.time * 34) * (0.09 + jitter * 0.07) : 0;
+    const sleepEarShrink = 1 - state.sleepBlend * 0.14;
+    const earScale = (state.earInflation + balloonPulse) * sleepEarShrink;
+
+    // Ears slide outward as they balloon (and droop slightly in sleep!)
+    const earOffsetX = 0.96 + (state.earInflation - 1) * 0.38;
+    const earOffsetY = 0.16 - state.sleepBlend * 0.16;
+    const calmEarWiggle =
+      snap.tier === 'calm' && !activeEgg && Math.sin(state.time * 1.8) > 0.9
+        ? Math.sin(state.time * 24) * 0.08
+        : 0;
+
     if (leftEarRef.current) {
-      leftEarRef.current.position.set(-earOffsetX, 0.14, -0.06);
+      leftEarRef.current.position.set(-earOffsetX, earOffsetY + calmEarWiggle, -0.06);
       leftEarRef.current.scale.set(earScale, earScale * (1 - balloonPulse * 0.35), 1);
     }
     if (rightEarRef.current) {
-      rightEarRef.current.position.set(earOffsetX, 0.14, -0.06);
+      rightEarRef.current.position.set(earOffsetX, earOffsetY, -0.06);
       rightEarRef.current.scale.set(earScale, earScale * (1 - balloonPulse * 0.35), 1);
     }
 
-    // Smoothly blush ears from cocoa/tan into glowing bright red radar balloons!
+    // Blush ears into glowing bright-red radar balloons!
     const redness = Math.max(
       0,
-      Math.min(1, (state.earInflation - 1.15) / 1.75 + (isBursting ? 0.35 : 0)),
+      Math.min(1, (state.earInflation - 1.12) / 1.45 + (isBursting ? 0.4 : 0)),
     );
     cols.scratchOuter.copy(cols.cocoa).lerp(cols.redOuter, redness);
     cols.scratchInner.copy(cols.tan).lerp(cols.redInner, redness);
@@ -305,8 +513,8 @@ export function MonkeyActor({ frameRef }: MonkeyActorProps): JSX.Element {
       rightInnerEarMatRef.current.color.copy(cols.scratchInner);
     }
 
-    // Pulsing red radar rings emanating from both giant red ears!
-    const showRadar = redness > 0.38;
+    // Pulsing red radar wave rings radiating from both giant red balloon ears!
+    const showRadar = redness > 0.35;
     for (let i = 0; i < RADAR_RING_COUNT; i += 1) {
       const ring = radarRingRefs.current[i];
       const mat = radarMatRefs.current[i];
@@ -319,83 +527,254 @@ export function MonkeyActor({ frameRef }: MonkeyActorProps): JSX.Element {
       }
       const side = i % 2 === 0 ? -1 : 1;
       const phaseOffset = i >= 2 ? 0.5 : 0;
-      const cycle = (state.time * (isBursting ? 2.4 : 1.5) + phaseOffset) % 1;
+      const cycle = (state.time * (isBursting ? 2.5 : 1.6) + phaseOffset) % 1;
       ring.visible = true;
-      ring.position.set(side * earOffsetX, 0.14, -0.14);
+      ring.position.set(side * earOffsetX, earOffsetY, -0.14);
       const rScale = 0.52 * earScale * (1 + cycle * 1.15);
       ring.scale.set(rScale, rScale, 1);
-      mat.opacity = (1 - cycle) * redness * 0.65;
+      mat.opacity = (1 - cycle) * redness * 0.68;
     }
 
-    // Root excited jump & comical head swell
-    if (rootRef.current) {
-      const bounce = isBursting
-        ? Math.abs(Math.sin(state.time * 16)) * 0.34
-        : snap.tier === 'shout'
-          ? Math.abs(Math.sin(state.time * 11)) * 0.12
-          : 0;
-      rootRef.current.position.set(0, -2.25 + bounce, 0);
+    // Dizzy, Disco, Tickle, and Burst Hula Dance!
+    const dizzyX = state.dizzyBlend * Math.sin(state.time * 4.2) * 0.42;
+    const dizzyY = state.dizzyBlend * Math.sin(state.time * 8.4) * 0.14;
+    const dizzyTilt = state.dizzyBlend * Math.sin(state.time * 4.2 + 0.5) * 0.24;
+
+    const discoBeat = state.time * 13.8;
+    const discoX = state.discoBlend * Math.sin(discoBeat * 0.5) * 0.38;
+    const discoBounce = state.discoBlend * Math.abs(Math.sin(discoBeat)) * 0.28;
+    const discoTilt = state.discoBlend * Math.sin(discoBeat * 0.5) * 0.18;
+
+    const tickleRot =
+      state.tickleBlend * (Math.PI * 0.45 + Math.sin(state.time * 28) * 0.15);
+    const tickleOffsetX = state.tickleBlend * (-0.72 + Math.sin(state.time * 22) * 0.12);
+    const tickleOffsetY = state.tickleBlend * (0.72 + Math.abs(Math.cos(state.time * 30)) * 0.12);
+
+    const hulaBounce =
+      state.hulaBlend * Math.abs(Math.sin(state.time * 18)) * 0.26 +
+      (snap.tier === 'shout' && !isBursting ? Math.abs(Math.sin(state.time * 12)) * 0.12 : 0);
+
+    const totalLift = hulaBounce + state.boopLift + sneezeRecoilY + startleJump + discoBounce;
+    const actorPosX =
+      dizzyX + discoX + sneezeRecoilX + tickleOffsetX + state.dodgeX * 0.22;
+    const actorPosY = -1.2 + totalLift + dizzyY + tickleOffsetY;
+    const actorRotZ = tickleRot + dizzyTilt + discoTilt + state.dodgeTilt * 0.26;
+
+    if (actorRef.current) {
+      actorRef.current.position.set(actorPosX, actorPosY, 0);
+      actorRef.current.rotation.z = actorRotZ;
+      actorRef.current.scale.set(state.boopSquishX, state.boopSquishY, 1);
     }
 
+    // Ground shadow stays planted at y = -1.2
+    if (shadowRef.current) {
+      const alt = Math.max(0, totalLift);
+      const sScale = Math.max(0.42, 1 - alt * 0.24) * (1 + (state.boopSquishX - 1) * 0.45);
+      shadowRef.current.position.set(actorPosX * 0.65, -1.2, -0.55);
+      shadowRef.current.scale.set(1.48 * sScale, 0.22 * sScale, 1);
+    }
+
+    // Torso: frantic hula hip-shake dance during isBursting!
+    const hulaSwayX = state.hulaBlend * Math.sin(state.time * 20) * 0.46;
+    const hulaTiltZ = -state.hulaBlend * Math.sin(state.time * 20) * 0.26;
     if (bodyRef.current) {
-      const breathe = Math.sin(state.time * 3) * 0.03;
-      bodyRef.current.scale.set(1 - breathe, 1 + breathe, 1);
+      const breathFreq = state.sleepBlend > 0.4 ? 1.4 : 2.6;
+      const breathAmp = state.sleepBlend > 0.4 ? 0.045 : 0.026;
+      const breathe = Math.sin(state.time * breathFreq) * breathAmp;
+      bodyRef.current.position.set(hulaSwayX, 1.62, 0);
+      bodyRef.current.rotation.z = hulaTiltZ;
+      bodyRef.current.scale.set(
+        1 - breathe + (state.squashX - 1) * 0.14,
+        1 + breathe + (state.squashY - 1) * 0.12,
+        1,
+      );
     }
+
+    // Big adorable chibi head at local y = 3.20 (world y = 2.0 in calm!)
+    // On Shout/Burst: squeezed narrow into Edvard Munch's *The Scream* peanut-head with jaw dropping toward belly!
+    const calmBob = Math.sin(state.time * (state.sleepBlend > 0.4 ? 1.4 : 2.6)) * 0.028;
+    const headShake = isShout ? Math.sin(state.time * 56) * (0.04 + jitter * 0.03) : 0;
+    const discoHeadBob = -state.discoBlend * Math.abs(Math.sin(discoBeat)) * 0.14;
+    const headPosX = headShake + state.dodgeX * 0.85 + sneezeHeadX - hulaSwayX * 0.22;
+    const headPosY =
+      3.2 +
+      calmBob +
+      state.dodgeY * 0.65 +
+      sneezeHeadY +
+      discoHeadBob -
+      state.sleepBlend * 0.06;
 
     if (headRef.current) {
-      const headSwell = 1 + (isBursting ? 0.12 : stretch * 0.05);
-      const headShake =
-        isBursting || snap.tier === 'shout'
-          ? Math.sin(state.time * 56) * (0.03 + jitter * 0.025)
-          : 0;
-      headRef.current.position.set(headShake, 2.34, 0.16);
-      headRef.current.scale.setScalar(headSwell);
+      // Signature cute innocent head tilt toward its resting cheek-hand in calm!
+      const calmTilt =
+        (snap.tier === 'calm' && !activeEgg ? -0.11 + Math.sin(state.time * 1.1) * 0.045 : 0) +
+        state.sleepBlend * -0.14;
+      const tickleShake = state.tickleBlend * Math.sin(state.time * 32) * 0.18;
+
+      // Edvard Munch *The Scream* narrow vertical peanut-head squeeze!
+      const screamScaleX = 1 - state.screamBlend * 0.26;
+      const screamScaleY = 1 + state.screamBlend * 0.34;
+
+      headRef.current.position.set(headPosX, headPosY, 0.18);
+      headRef.current.rotation.z =
+        calmTilt +
+        state.dodgeTilt * 0.86 +
+        sneezeTilt +
+        tickleShake -
+        state.discoBlend * Math.sin(discoBeat * 0.5) * 0.2 +
+        state.dizzyBlend * Math.sin(state.time * 4.2 - 0.5) * 0.25 +
+        state.hulaBlend * Math.sin(state.time * 20) * 0.12;
+      headRef.current.scale.set(
+        screamScaleX * state.squashX * sneezeScaleX,
+        screamScaleY * state.squashY * sneezeScaleY,
+        1,
+      );
     }
 
-    // Arms wave wildly up when shouting/bursting
-    const armLift = isBursting
-      ? 1.55 + Math.sin(state.time * 22) * 0.32
-      : stretch * 1.15 + Math.sin(state.time * 4) * 0.08;
+    // Dynamic cocoa neck bridge linking torso top to head bottom (stays connected even in hula sway & dodge-poke!)
+    if (neckRef.current) {
+      const baseX = hulaSwayX * 0.68;
+      const baseY = 2.16;
+      const topX = headPosX * 0.9;
+      const topY = headPosY - 0.42;
+      const dx = topX - baseX;
+      const dy = topY - baseY;
+      const dist = Math.hypot(dx, dy);
+      neckRef.current.position.set((baseX + topX) * 0.5, (baseY + topY) * 0.5, 0.04);
+      neckRef.current.rotation.z = -Math.atan2(dx, Math.max(0.15, dy));
+      neckRef.current.scale.set(1, Math.max(0.75, dist + 0.55), 1);
+    }
+
+    // Jaw-dropping muzzle stretch toward belly during *The Scream*!
+    if (muzzleRef.current) {
+      muzzleRef.current.position.set(0, -0.26 - state.screamBlend * 0.34, 0.05);
+      muzzleRef.current.scale.set(
+        1 - state.screamBlend * 0.14,
+        1 + state.screamBlend * 0.62,
+        1,
+      );
+    }
+    if (faceRigWrapRef.current) {
+      faceRigWrapRef.current.position.set(0, -state.screamBlend * 0.1, 0);
+      faceRigWrapRef.current.scale.set(1, 1 + state.screamBlend * 0.18, 1);
+    }
+
+    // Arms & Hands:
+    // - Calm / Sleep: RIGHT little hand rests innocently up near its cheek (+2.86 rad!), LEFT hand relaxed (-0.28 rad)
+    // - Shout / Burst (*The Scream*): BOTH hands slap tightly onto its cheeks (-3.18 / +3.18 rad) shaking violently!
+    // - Tickle-laugh: BOTH hands clutch its tan belly!
+    // - Three-finger-disco: alternating Saturday Night Fever disco pumps!
+    // - Dodge-poke: both arms flare out in ninja surprise!
+    const calmPoseWeight = Math.max(
+      0,
+      1 - state.screamBlend - state.tickleBlend - state.discoBlend - state.dizzyBlend,
+    );
+    const screamVib = state.screamBlend * Math.sin(state.time * 48) * 0.1;
+
+    const calmLeftRot = -0.26 + Math.sin(state.time * 2.2) * 0.05;
+    const calmRightRot = 2.86 + Math.sin(state.time * 2.2) * 0.04;
+
+    const screamLeftRot = -3.18 + screamVib;
+    const screamRightRot = 3.18 - screamVib;
+
+    const tickleLeftRot = 0.72 + Math.sin(state.time * 30) * 0.22;
+    const tickleRightRot = -0.72 - Math.sin(state.time * 30) * 0.22;
+
+    const discoLeftRot = -2.2 + Math.sin(discoBeat) * 1.1;
+    const discoRightRot = 2.2 + Math.sin(discoBeat) * 1.1;
+
+    const dizzyLeftRot = -1.35 + Math.sin(state.time * 5.2) * 0.55;
+    const dizzyRightRot = 1.35 + Math.cos(state.time * 5.2) * 0.55;
+
+    const dodgeFlare = activeEgg === 'dodge-poke' ? 1.15 : 0;
+
+    const finalLeftRot =
+      calmLeftRot * calmPoseWeight +
+      screamLeftRot * state.screamBlend +
+      tickleLeftRot * state.tickleBlend +
+      discoLeftRot * state.discoBlend +
+      dizzyLeftRot * state.dizzyBlend -
+      dodgeFlare;
+
+    const finalRightRot =
+      calmRightRot * calmPoseWeight +
+      screamRightRot * state.screamBlend +
+      tickleRightRot * state.tickleBlend +
+      discoRightRot * state.discoBlend +
+      dizzyRightRot * state.dizzyBlend +
+      (dodgeFlare > 0 ? -1.4 : 0);
+
+    // Bring arms forward in Z when touching cheek (calm right hand & Scream both hands!)
+    const leftArmZ = 0.06 + state.screamBlend * 0.34 + state.tickleBlend * 0.16;
+    const rightArmZ =
+      0.06 + Math.max(calmPoseWeight * 0.32, state.screamBlend * 0.34) + state.tickleBlend * 0.16;
+
     if (leftArmRef.current) {
-      leftArmRef.current.rotation.z = -0.35 - armLift;
+      leftArmRef.current.position.set(
+        -0.76 + state.screamBlend * 0.12 - hulaSwayX * 0.55,
+        0.42,
+        leftArmZ,
+      );
+      leftArmRef.current.rotation.z = finalLeftRot - hulaTiltZ;
     }
     if (rightArmRef.current) {
-      rightArmRef.current.rotation.z = 0.35 + armLift;
+      rightArmRef.current.position.set(
+        0.76 - state.screamBlend * 0.12 - hulaSwayX * 0.55,
+        0.42,
+        rightArmZ,
+      );
+      rightArmRef.current.rotation.z = finalRightRot - hulaTiltZ;
+    }
+
+    // Legs: kick wildly in tickle-laugh, hula bounce in burst, disco groove!
+    const hulaKneeL = state.hulaBlend * Math.sin(state.time * 20) * 0.28;
+    const hulaKneeR = -state.hulaBlend * Math.sin(state.time * 20) * 0.28;
+    const tickleKickL = state.tickleBlend * Math.sin(state.time * 34) * 0.72;
+    const tickleKickR = state.tickleBlend * Math.sin(state.time * 34 + 2.2) * 0.72;
+    const discoStepL = state.discoBlend * Math.sin(discoBeat) * 0.28;
+    const discoStepR = -state.discoBlend * Math.sin(discoBeat) * 0.28;
+
+    if (leftLegRef.current) {
+      leftLegRef.current.rotation.z = hulaKneeL + tickleKickL + discoStepL;
+    }
+    if (rightLegRef.current) {
+      rightLegRef.current.rotation.z = hulaKneeR + tickleKickR + discoStepR;
     }
 
     if (tailRef.current) {
-      tailRef.current.rotation.z = Math.sin(state.time * (isBursting ? 16 : 3.2)) * (0.14 + stretch * 0.25);
+      tailRef.current.rotation.z =
+        Math.sin(state.time * (isBursting ? 20 : state.discoBlend > 0.3 ? 13.8 : 3.2)) *
+        (0.14 + stretch * 0.28 + state.hulaBlend * 0.35);
     }
 
-    // Cartoon White Steam Puffs rising from head & ears during isBursting (and peak shout)!
+    // Cartoon White Steam Puffs blasting from head & giant red balloon ears during isBursting!
     state.steamCooldown -= dt;
     if (isBursting && state.steamCooldown <= 0) {
-      // Top head kettle jet + side ear steam puffs!
       spawnSteamPuff(
-        (nextRand() - 0.5) * 0.45,
-        3.35,
-        (nextRand() - 0.5) * 1.1,
-        2.6 + nextRand() * 1.4,
-        0.75 + nextRand() * 0.55,
+        (nextRand() - 0.5) * 0.55,
+        4.35,
+        (nextRand() - 0.5) * 1.2,
+        2.7 + nextRand() * 1.5,
+        0.8 + nextRand() * 0.55,
       );
       const side = nextRand() > 0.5 ? 1 : -1;
       spawnSteamPuff(
         side * (earOffsetX + 0.35),
-        2.65,
-        side * (1.2 + nextRand() * 1.1),
+        3.55,
+        side * (1.3 + nextRand() * 1.1),
         2.1 + nextRand() * 1.0,
-        0.65 + nextRand() * 0.45,
+        0.68 + nextRand() * 0.45,
       );
-      state.steamCooldown = 0.09;
+      state.steamCooldown = 0.085;
     } else if (snap.tier === 'shout' && stretch > 0.65 && state.steamCooldown <= 0) {
       spawnSteamPuff(
         (nextRand() - 0.5) * 0.5,
-        3.25,
-        (nextRand() - 0.5) * 0.7,
-        2.1 + nextRand() * 0.8,
-        0.55 + nextRand() * 0.35,
+        4.25,
+        (nextRand() - 0.5) * 0.8,
+        2.1 + nextRand() * 0.9,
+        0.58 + nextRand() * 0.38,
       );
-      state.steamCooldown = 0.22;
+      state.steamCooldown = 0.2;
     }
 
     for (let i = 0; i < STEAM_COUNT; i += 1) {
@@ -417,193 +796,203 @@ export function MonkeyActor({ frameRef }: MonkeyActorProps): JSX.Element {
       }
       p.x += p.vx * dt;
       p.y += p.vy * dt;
-      p.vx *= 1 - Math.min(0.8, dt * 1.6);
-      p.vy += 0.6 * dt;
+      p.vx *= 1 - Math.min(0.8, dt * 1.5);
+      p.vy += 0.65 * dt;
 
       const t = p.age / p.life;
-      const grow = p.baseScale * (0.45 + t * 1.35);
+      const grow = p.baseScale * (0.45 + t * 1.38);
       mesh.visible = true;
-      mesh.position.set(p.x, p.y, 0.65 + (i % 5) * 0.02);
+      mesh.position.set(p.x, p.y, 0.68 + (i % 5) * 0.02);
       mesh.scale.setScalar(grow);
       mat.opacity = t < 0.15 ? (t / 0.15) * 0.92 : (1 - t) * 0.92;
     }
   });
 
   return (
-    <group ref={rootRef} position={[0, -2.25, 0]}>
-      {/* Ground flat shadow */}
-      <mesh geometry={geometries.circle} position={[0, 0.02, -0.55]} scale={[1.45, 0.22, 1]}>
+    <group position={position} scale={scale}>
+      {/* Ground flat shadow anchored at y = -1.2 */}
+      <mesh ref={shadowRef} geometry={geometries.circle} position={[0, -1.2, -0.55]} scale={[1.48, 0.22, 1]}>
         <meshBasicMaterial color="#5A960C" toneMapped={false} />
       </mesh>
 
-      {/* Playful Curly Monkey Tail */}
-      <group ref={tailRef} position={[0.52, 0.85, -0.32]}>
-        <mesh geometry={geometries.tail}>
-          <meshBasicMaterial color="#7E4C25" toneMapped={false} />
-        </mesh>
-      </group>
-
-      {/* Legs & Cute Tan Feet */}
-      <group position={[-0.48, 0.5, -0.06]}>
-        <mesh geometry={geometries.leg}>
-          <meshBasicMaterial color="#875228" toneMapped={false} />
-        </mesh>
-        <mesh geometry={geometries.foot} position={[-0.1, -0.34, 0.03]}>
-          <meshBasicMaterial color="#F3C892" toneMapped={false} />
-        </mesh>
-      </group>
-      <group position={[0.48, 0.5, -0.06]}>
-        <mesh geometry={geometries.leg}>
-          <meshBasicMaterial color="#875228" toneMapped={false} />
-        </mesh>
-        <mesh geometry={geometries.foot} position={[0.1, -0.34, 0.03]}>
-          <meshBasicMaterial color="#F3C892" toneMapped={false} />
-        </mesh>
-      </group>
-
-      {/* Warm Cocoa Body + Tan Belly + Waving Arms */}
-      <group ref={bodyRef} position={[0, 1.24, 0]}>
-        <group ref={leftArmRef} position={[-0.78, 0.36, -0.04]} rotation={[0, 0, -0.35]}>
-          <mesh geometry={geometries.arm} position={[0, -0.38, 0]}>
-            <meshBasicMaterial color="#8E582C" toneMapped={false} />
+      {/* Actor pivoted at feet (local y = 0 -> world y = -1.2, calm head center local y = 3.2 -> world y = 2.0) */}
+      <group ref={actorRef} position={[0, -1.2, 0]}>
+        {/* Playful Curly Monkey Tail */}
+        <group ref={tailRef} position={[0.48, 0.98, -0.32]}>
+          <mesh geometry={geometries.tail}>
+            <meshBasicMaterial color="#7E4C25" toneMapped={false} />
           </mesh>
-          <mesh geometry={geometries.circle} position={[0, -0.84, 0.02]} scale={[0.2, 0.2, 1]}>
+        </group>
+
+        {/* Articulated Legs & Cute Tan Feet touching local y = 0 */}
+        <group ref={leftLegRef} position={[-0.46, 0.82, -0.06]}>
+          <mesh geometry={geometries.leg} position={[0, -0.36, 0]}>
+            <meshBasicMaterial color="#875228" toneMapped={false} />
+          </mesh>
+          <mesh geometry={geometries.foot} position={[-0.1, -0.68, 0.03]}>
+            <meshBasicMaterial color="#F3C892" toneMapped={false} />
+          </mesh>
+        </group>
+        <group ref={rightLegRef} position={[0.46, 0.82, -0.06]}>
+          <mesh geometry={geometries.leg} position={[0, -0.36, 0]}>
+            <meshBasicMaterial color="#875228" toneMapped={false} />
+          </mesh>
+          <mesh geometry={geometries.foot} position={[0.1, -0.68, 0.03]}>
             <meshBasicMaterial color="#F3C892" toneMapped={false} />
           </mesh>
         </group>
 
-        <group ref={rightArmRef} position={[0.78, 0.36, -0.04]} rotation={[0, 0, 0.35]}>
-          <mesh geometry={geometries.arm} position={[0, -0.38, 0]}>
-            <meshBasicMaterial color="#8E582C" toneMapped={false} />
+        {/* Warm Cocoa Body + Tan Belly + Cheek-Resting / Scream-Slapping Arms */}
+        <group ref={bodyRef} position={[0, 1.62, 0]}>
+          <group ref={leftArmRef} position={[-0.76, 0.42, 0.06]} rotation={[0, 0, -0.26]}>
+            <mesh geometry={geometries.arm} position={[0, -0.42, 0]}>
+              <meshBasicMaterial color="#8E582C" toneMapped={false} />
+            </mesh>
+            <mesh geometry={geometries.circle} position={[0, -0.92, 0.02]} scale={[0.24, 0.22, 1]}>
+              <meshBasicMaterial color="#F3C892" toneMapped={false} />
+            </mesh>
+          </group>
+
+          <group ref={rightArmRef} position={[0.76, 0.42, 0.36]} rotation={[0, 0, 2.86]}>
+            <mesh geometry={geometries.arm} position={[0, -0.42, 0]}>
+              <meshBasicMaterial color="#8E582C" toneMapped={false} />
+            </mesh>
+            <mesh geometry={geometries.circle} position={[0, -0.92, 0.02]} scale={[0.24, 0.22, 1]}>
+              <meshBasicMaterial color="#F3C892" toneMapped={false} />
+            </mesh>
+          </group>
+
+          <mesh geometry={geometries.body}>
+            <meshBasicMaterial color="#9C6234" toneMapped={false} />
           </mesh>
-          <mesh geometry={geometries.circle} position={[0, -0.84, 0.02]} scale={[0.2, 0.2, 1]}>
+          <mesh geometry={geometries.circle} position={[0, -0.18, 0.04]} scale={[0.56, 0.66, 1]}>
             <meshBasicMaterial color="#F3C892" toneMapped={false} />
           </mesh>
         </group>
 
-        <mesh geometry={geometries.body}>
+        {/* Seamless Cocoa Neck Bridge */}
+        <mesh ref={neckRef} geometry={geometries.neck} position={[0, 2.48, 0.04]}>
           <meshBasicMaterial color="#9C6234" toneMapped={false} />
         </mesh>
-        <mesh geometry={geometries.circle} position={[0, -0.08, 0.04]} scale={[0.56, 0.62, 1]}>
-          <meshBasicMaterial color="#F3C892" toneMapped={false} />
-        </mesh>
-      </group>
 
-      {/* Monkey Head + Oversized Inflating Radar-Balloon Ears + Tan Face Mask */}
-      <group ref={headRef} position={[0, 2.34, 0.16]}>
-        {/* Red Radar Balloon Rings */}
-        {Array.from({ length: RADAR_RING_COUNT }, (_, idx) => (
-          <mesh
-            key={`radar-ring-${idx}`}
-            ref={(el) => {
-              radarRingRefs.current[idx] = el;
-            }}
-            geometry={geometries.radarRing}
-            visible={false}
-          >
-            <meshBasicMaterial
+        {/* Big Wide-Eyed Chibi Monkey Head + Glowing Red Radar Balloon Ears + The Scream Mask */}
+        <group ref={headRef} position={[0, 3.2, 0.18]}>
+          {/* Red Radar Balloon Rings */}
+          {Array.from({ length: RADAR_RING_COUNT }, (_, idx) => (
+            <mesh
+              key={`radar-ring-${idx}`}
               ref={(el) => {
-                radarMatRefs.current[idx] = el;
+                radarRingRefs.current[idx] = el;
               }}
-              color="#FF4747"
-              transparent
-              opacity={0.5}
-              depthWrite={false}
-              toneMapped={false}
-            />
-          </mesh>
-        ))}
+              geometry={geometries.radarRing}
+              visible={false}
+            >
+              <meshBasicMaterial
+                ref={(el) => {
+                  radarMatRefs.current[idx] = el;
+                }}
+                color="#FF4747"
+                transparent
+                opacity={0.5}
+                depthWrite={false}
+                toneMapped={false}
+              />
+            </mesh>
+          ))}
 
-        {/* Left Giant Inflating Ear */}
-        <group ref={leftEarRef} position={[-0.88, 0.14, -0.06]}>
-          <mesh geometry={geometries.circle} scale={[0.44, 0.44, 1]}>
-            <meshBasicMaterial ref={leftOuterEarMatRef} color="#9C6234" toneMapped={false} />
+          {/* Left Giant Inflating Radar Balloon Ear */}
+          <group ref={leftEarRef} position={[-0.96, 0.16, -0.06]}>
+            <mesh geometry={geometries.circle} scale={[0.46, 0.46, 1]}>
+              <meshBasicMaterial ref={leftOuterEarMatRef} color="#9C6234" toneMapped={false} />
+            </mesh>
+            <mesh geometry={geometries.circle} position={[0.02, 0, 0.02]} scale={[0.3, 0.3, 1]}>
+              <meshBasicMaterial ref={leftInnerEarMatRef} color="#F3C892" toneMapped={false} />
+            </mesh>
+          </group>
+
+          {/* Right Giant Inflating Radar Balloon Ear */}
+          <group ref={rightEarRef} position={[0.96, 0.16, -0.06]}>
+            <mesh geometry={geometries.circle} scale={[0.46, 0.46, 1]}>
+              <meshBasicMaterial ref={rightOuterEarMatRef} color="#9C6234" toneMapped={false} />
+            </mesh>
+            <mesh geometry={geometries.circle} position={[-0.02, 0, 0.02]} scale={[0.3, 0.3, 1]}>
+              <meshBasicMaterial ref={rightInnerEarMatRef} color="#F3C892" toneMapped={false} />
+            </mesh>
+          </group>
+
+          {/* Playful Top Hair Tufts */}
+          <mesh geometry={geometries.hairCurl} position={[-0.12, 1.0, -0.02]} rotation={[0, 0, 0.25]}>
+            <meshBasicMaterial color="#9C6234" toneMapped={false} />
           </mesh>
-          <mesh geometry={geometries.circle} position={[0.02, 0, 0.02]} scale={[0.29, 0.29, 1]}>
-            <meshBasicMaterial ref={leftInnerEarMatRef} color="#F3C892" toneMapped={false} />
+          <mesh geometry={geometries.hairCurl} position={[0.16, 0.98, -0.02]} rotation={[0, 0, -0.35]}>
+            <meshBasicMaterial color="#9C6234" toneMapped={false} />
           </mesh>
+
+          {/* Big Round Cocoa Chibi Head Base (~2.04u wide x ~1.90u tall) */}
+          <mesh geometry={geometries.circle} scale={[1.02, 0.95, 1]}>
+            <meshBasicMaterial color="#9C6234" toneMapped={false} />
+          </mesh>
+
+          {/* Iconic Heart/Peanut Tan Face Mask */}
+          <mesh geometry={geometries.circle} position={[-0.34, 0.2, 0.04]} scale={[0.48, 0.48, 1]}>
+            <meshBasicMaterial color="#F3C892" toneMapped={false} />
+          </mesh>
+          <mesh geometry={geometries.circle} position={[0.34, 0.2, 0.04]} scale={[0.48, 0.48, 1]}>
+            <meshBasicMaterial color="#F3C892" toneMapped={false} />
+          </mesh>
+          <mesh ref={muzzleRef} geometry={geometries.muzzle} position={[0, -0.26, 0.05]}>
+            <meshBasicMaterial color="#F3C892" toneMapped={false} />
+          </mesh>
+
+          {/* Cute Cocoa Nostrils */}
+          <mesh geometry={geometries.circle} position={[-0.09, -0.02, 0.09]} scale={[0.045, 0.032, 1]}>
+            <meshBasicMaterial color="#6D3F1C" toneMapped={false} />
+          </mesh>
+          <mesh geometry={geometries.circle} position={[0.09, -0.02, 0.09]} scale={[0.045, 0.032, 1]}>
+            <meshBasicMaterial color="#6D3F1C" toneMapped={false} />
+          </mesh>
+
+          {/* Large Close-Up Cartoon Face with Extra-Massive Scream Mouth */}
+          <group ref={faceRigWrapRef}>
+            <CartoonFaceRig
+              frameRef={frameRef}
+              position={[0, 0.04, 0.18]}
+              scale={1.34}
+              eyeSpread={0.34}
+              eyeY={0.2}
+              mouthY={-0.28}
+              cheekSpread={0.54}
+              cheekY={-0.08}
+              cheekColor="#FF7C8B"
+              mouthScaleMultiplier={1.42}
+            />
+          </group>
         </group>
 
-        {/* Right Giant Inflating Ear */}
-        <group ref={rightEarRef} position={[0.88, 0.14, -0.06]}>
-          <mesh geometry={geometries.circle} scale={[0.44, 0.44, 1]}>
-            <meshBasicMaterial ref={rightOuterEarMatRef} color="#9C6234" toneMapped={false} />
-          </mesh>
-          <mesh geometry={geometries.circle} position={[-0.02, 0, 0.02]} scale={[0.29, 0.29, 1]}>
-            <meshBasicMaterial ref={rightInnerEarMatRef} color="#F3C892" toneMapped={false} />
-          </mesh>
-        </group>
-
-        {/* Playful Top Hair Tufts */}
-        <mesh geometry={geometries.hairCurl} position={[-0.1, 0.94, -0.02]} rotation={[0, 0, 0.25]}>
-          <meshBasicMaterial color="#9C6234" toneMapped={false} />
-        </mesh>
-        <mesh geometry={geometries.hairCurl} position={[0.14, 0.92, -0.02]} rotation={[0, 0, -0.35]}>
-          <meshBasicMaterial color="#9C6234" toneMapped={false} />
-        </mesh>
-
-        {/* Round Cocoa Head Base */}
-        <mesh geometry={geometries.circle} scale={[0.96, 0.9, 1]}>
-          <meshBasicMaterial color="#9C6234" toneMapped={false} />
-        </mesh>
-
-        {/* Iconic Heart/Peanut Tan Face Mask */}
-        <mesh geometry={geometries.circle} position={[-0.31, 0.18, 0.04]} scale={[0.44, 0.44, 1]}>
-          <meshBasicMaterial color="#F3C892" toneMapped={false} />
-        </mesh>
-        <mesh geometry={geometries.circle} position={[0.31, 0.18, 0.04]} scale={[0.44, 0.44, 1]}>
-          <meshBasicMaterial color="#F3C892" toneMapped={false} />
-        </mesh>
-        <mesh geometry={geometries.muzzle} position={[0, -0.24, 0.05]}>
-          <meshBasicMaterial color="#F3C892" toneMapped={false} />
-        </mesh>
-
-        {/* Cute Cocoa Nostrils */}
-        <mesh geometry={geometries.circle} position={[-0.08, -0.02, 0.09]} scale={[0.04, 0.028, 1]}>
-          <meshBasicMaterial color="#6D3F1C" toneMapped={false} />
-        </mesh>
-        <mesh geometry={geometries.circle} position={[0.08, -0.02, 0.09]} scale={[0.04, 0.028, 1]}>
-          <meshBasicMaterial color="#6D3F1C" toneMapped={false} />
-        </mesh>
-
-        {/* 4-Tier Hilarious Cartoon Face with Extra-Massive Mouth */}
-        <CartoonFaceRig
-          frameRef={frameRef}
-          position={[0, 0.02, 0.18]}
-          scale={1.06}
-          eyeSpread={0.33}
-          eyeY={0.2}
-          mouthY={-0.28}
-          cheekSpread={0.54}
-          cheekY={-0.1}
-          cheekColor="#FF7C8B"
-          mouthScaleMultiplier={1.36}
-        />
-      </group>
-
-      {/* Pre-allocated Zero-GC Cartoon White Steam Puff Pool */}
-      <group>
-        {Array.from({ length: STEAM_COUNT }, (_, idx) => (
-          <mesh
-            key={`monkey-steam-${idx}`}
-            ref={(el) => {
-              steamRefs.current[idx] = el;
-            }}
-            geometry={geometries.steam}
-            visible={false}
-          >
-            <meshBasicMaterial
+        {/* Pre-allocated Zero-GC Cartoon White Steam Puff Pool */}
+        <group>
+          {Array.from({ length: STEAM_COUNT }, (_, idx) => (
+            <mesh
+              key={`monkey-steam-${idx}`}
               ref={(el) => {
-                steamMatRefs.current[idx] = el;
+                steamRefs.current[idx] = el;
               }}
-              color="#FFFFFF"
-              transparent
-              opacity={0.9}
-              depthWrite={false}
-              toneMapped={false}
-            />
-          </mesh>
-        ))}
+              geometry={geometries.steam}
+              visible={false}
+            >
+              <meshBasicMaterial
+                ref={(el) => {
+                  steamMatRefs.current[idx] = el;
+                }}
+                color="#FFFFFF"
+                transparent
+                opacity={0.9}
+                depthWrite={false}
+                toneMapped={false}
+              />
+            </mesh>
+          ))}
+        </group>
       </group>
     </group>
   );

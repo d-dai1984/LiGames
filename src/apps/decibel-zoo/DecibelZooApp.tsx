@@ -12,11 +12,13 @@ import {
   type AudioSourceKind,
   type CarReceiverSnapshot,
 } from '../../foundation';
-import { ZooCanvasStage } from './scene/ZooCanvasStage';
+import { ZooCanvasStage, type ChorusMode } from './scene/ZooCanvasStage';
 import { createInitialZooSpringFrame, ZooSpringEngine } from './springEngine';
 import {
   ANIMAL_LIST,
+  EASTER_EGG_CATALOG,
   type AnimalId,
+  type EasterEggId,
   type ExpressionTier,
   type ZooSpringFrame,
 } from './types';
@@ -31,8 +33,12 @@ interface ZooHudReadout {
   source: AudioSourceKind;
 }
 
+const EGG_STORAGE_KEY = 'li-zoo-discovered-eggs-v2';
+
+const VALID_EGG_IDS = new Set<string>(EASTER_EGG_CATALOG.map((e) => e.id));
+
 const TIER_MOOD_LABELS: Record<ExpressionTier, string> = {
-  calm: '😌 乖巧待机',
+  calm: '😌 贴脸乖巧',
   talk: '😆 开始起劲',
   shout: '😱 放肆大吼',
   burst: '💥 破音暴走!',
@@ -45,6 +51,50 @@ const SOURCE_SHORT_LABELS: Record<AudioSourceKind, string> = {
   idle: '触控/待音',
 };
 
+const CHORUS_LABELS: Record<ChorusMode, string> = {
+  auto: '👯 自动三宠',
+  trio: '👯 三宠同台',
+  solo: '🐾 单宠贴脸',
+};
+
+const NEXT_CHORUS_MODE: Record<ChorusMode, ChorusMode> = {
+  auto: 'trio',
+  trio: 'solo',
+  solo: 'auto',
+};
+
+function loadDiscoveredEggs(): EasterEggId[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(EGG_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const unique: EasterEggId[] = [];
+    for (const item of parsed) {
+      if (
+        typeof item === 'string' &&
+        VALID_EGG_IDS.has(item) &&
+        !unique.includes(item as EasterEggId)
+      ) {
+        unique.push(item as EasterEggId);
+      }
+    }
+    return unique;
+  } catch {
+    return [];
+  }
+}
+
+function saveDiscoveredEggs(eggs: readonly EasterEggId[]): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(EGG_STORAGE_KEY, JSON.stringify(eggs));
+  } catch {
+    // Ignore storage quota / private mode failures
+  }
+}
+
 export function DecibelZooApp() {
   const setActiveAppId = useCockpitStore((s) => s.setActiveAppId);
   const micStatus = useCockpitStore((s) => s.micStatus);
@@ -52,10 +102,17 @@ export function DecibelZooApp() {
   const micError = useCockpitStore((s) => s.micError);
   const setMicStatus = useCockpitStore((s) => s.setMicStatus);
 
-  const [animalId, setAnimalId] = useState<AnimalId>('giraffe');
+  const [animalId, setAnimalId] = useState<AnimalId>('marmot');
+  const [chorusMode, setChorusMode] = useState<ChorusMode>('auto');
   const [roomId, setRoomId] = useState<string>(() => getOrCreateRoomId());
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
   const [qrModalOpen, setQrModalOpen] = useState<boolean>(false);
+  const [eggModalOpen, setEggModalOpen] = useState<boolean>(false);
+  const [discoveredEggs, setDiscoveredEggs] = useState<EasterEggId[]>(() =>
+    loadDiscoveredEggs(),
+  );
+  const [eggToastText, setEggToastText] = useState<string | null>(null);
+  const [comicBubbleText, setComicBubbleText] = useState<string | null>(null);
 
   const [receiverSnap, setReceiverSnap] = useState<CarReceiverSnapshot>({
     roomId,
@@ -75,6 +132,7 @@ export function DecibelZooApp() {
   const touchBoostRef = useRef<number>(0);
   const shoutHoldRef = useRef<boolean>(false);
   const manualShoutUntilRef = useRef<number>(0);
+  const toastTimerRef = useRef<number | null>(null);
 
   const [hud, setHud] = useState<ZooHudReadout>({
     db: 30,
@@ -130,11 +188,20 @@ export function DecibelZooApp() {
     };
   }, [roomId]);
 
-  // Remote animal switch commands sent from the phone megaphone controller
+  // Remote animal switch commands sent from the phone megaphone controller (all 5 animals)
   useEffect(() => {
     return onRemoteAnimalCommand((remoteAnimal) => {
       setAnimalId(remoteAnimal);
     });
+  }, []);
+
+  // Cleanup discovery toast timer on unmount
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+    };
   }, []);
 
   // 60Hz/90Hz frame loop: samples audio, steps spring physics, mirrors transientAudio, throttles HUD (~15Hz)
@@ -212,6 +279,44 @@ export function DecibelZooApp() {
     touchBoostRef.current = Math.max(0, Math.min(1, boost));
   }, []);
 
+  const handleEasterEggDiscover = useCallback((eggId: EasterEggId) => {
+    setDiscoveredEggs((prev) => {
+      if (prev.includes(eggId)) {
+        return prev;
+      }
+      const next = [...prev, eggId];
+      saveDiscoveredEggs(next);
+
+      const meta = EASTER_EGG_CATALOG.find((item) => item.id === eggId);
+      if (meta) {
+        setEggToastText(`🎉 发现隐藏彩蛋：${meta.emoji} ${meta.title}`);
+        if (toastTimerRef.current !== null) {
+          window.clearTimeout(toastTimerRef.current);
+        }
+        toastTimerRef.current = window.setTimeout(() => {
+          setEggToastText(null);
+          toastTimerRef.current = null;
+        }, 2600);
+      }
+
+      return next;
+    });
+  }, []);
+
+  const handleComicBubbleChange = useCallback((text: string | null) => {
+    setComicBubbleText(text);
+  }, []);
+
+  const handleResetEggs = () => {
+    setDiscoveredEggs([]);
+    saveDiscoveredEggs([]);
+    setEggToastText(null);
+  };
+
+  const handleCycleChorusMode = () => {
+    setChorusMode((prev) => NEXT_CHORUS_MODE[prev]);
+  };
+
   const handleShoutDown = () => {
     shoutHoldRef.current = true;
     manualShoutUntilRef.current = performance.now() + 2400;
@@ -250,6 +355,7 @@ export function DecibelZooApp() {
     receiverSnap.isReceivingLive || receiverSnap.connectedPhones > 0;
   const activeAnimal =
     ANIMAL_LIST.find((item) => item.id === animalId) ?? ANIMAL_LIST[0];
+  const allEggsFound = discoveredEggs.length >= EASTER_EGG_CATALOG.length;
 
   const meterTierClass =
     hud.tier === 'burst'
@@ -273,14 +379,31 @@ export function DecibelZooApp() {
       <ZooCanvasStage
         animalId={animalId}
         frameRef={springFrameRef}
+        chorusMode={chorusMode}
         onTouchBoostChange={handleTouchBoostChange}
+        onEasterEggDiscover={handleEasterEggDiscover}
+        onComicBubbleChange={handleComicBubbleChange}
       />
+
+      {/* Comic Speech Bubble Floating Near Animal on Easter Egg Trigger */}
+      {comicBubbleText && (
+        <div className="zoo-comic-bubble" role="status" aria-live="polite">
+          {comicBubbleText}
+        </div>
+      )}
+
+      {/* Celebratory Floating Toast for Newly Discovered Easter Egg */}
+      {eggToastText && (
+        <div className="zoo-egg-toast" role="status" aria-live="polite">
+          {eggToastText}
+        </div>
+      )}
 
       {/* Flat Bright Cartoon HUD Overlay */}
       <div className="zoo-hud-layer" aria-label="分贝疯狂动物园界面">
-        {/* Top Row: Back+Decibel | Burst Gauge | Phone Mic + Test Shout */}
+        {/* Top Row: Back+Decibel+Eggs | Burst Gauge | Phone Mic + Test Shout */}
         <div className="zoo-hud-top">
-          {/* Top-Left: Chunky White Back Pill + Jelly Decibel Meter */}
+          {/* Top-Left: Chunky White Back Pill + Jelly Decibel Meter + Easter Egg Badge */}
           <div className="zoo-hud-top-left">
             <button
               type="button"
@@ -323,15 +446,21 @@ export function DecibelZooApp() {
                 </span>
               </div>
             </button>
+
+            <button
+              type="button"
+              className={`zoo-egg-badge ${allEggsFound ? 'is-complete' : ''}`}
+              onClick={() => setEggModalOpen(true)}
+            >
+              🎁 彩蛋 {discoveredEggs.length}/{EASTER_EGG_CATALOG.length}
+            </button>
           </div>
 
           {/* Top-Center: Stress-Relief Burst Energy Gauge */}
           <div className="zoo-hud-top-center">
             <div className="zoo-energy-bar">
               <div className="zoo-energy-header">
-                <span>
-                  {activeAnimal.emoji} 解压暴走能量槽
-                </span>
+                <span>{activeAnimal.emoji} 解压暴走能量槽</span>
                 <span className="zoo-energy-pct">
                   {hud.isBursting
                     ? `${Math.max(0.1, hud.burstRemainingSec).toFixed(1)}s`
@@ -378,7 +507,22 @@ export function DecibelZooApp() {
           </div>
         </div>
 
-        {/* Bottom-Center: Reference-Inspired Chunky Grass-Green Pill Animal Dock */}
+        {/* Bottom-Left: Trio Chorus Mode Toggle (mirrors bottom-right Cockpit Sim button) */}
+        <button
+          type="button"
+          className={`zoo-chorus-btn ${chorusMode === 'trio' ? 'active' : ''}`}
+          onClick={handleCycleChorusMode}
+          style={{
+            position: 'absolute',
+            left: '16px',
+            bottom: '16px',
+            zIndex: 14,
+          }}
+        >
+          {CHORUS_LABELS[chorusMode]}
+        </button>
+
+        {/* Bottom-Center: Reference-Inspired Chunky Grass-Green 5-Animal Pill Dock */}
         <div className="zoo-dock-wrap">
           <div className="zoo-animal-dock" role="tablist" aria-label="切换动物">
             {ANIMAL_LIST.map((animal) => {
@@ -399,10 +543,87 @@ export function DecibelZooApp() {
             })}
           </div>
           <p className="zoo-dock-hint">
-            对着手机大吼 · 或直接按住拖拽动物部位拉长解压
+            对着手机大吼 · 或试试在动物身上自由互动解锁 8 个隐藏彩蛋
           </p>
         </div>
       </div>
+
+      {/* Mystery Easter Egg Checklist Modal (Zero Spoilers for Locked Eggs!) */}
+      {eggModalOpen && (
+        <div
+          className="zoo-egg-modal"
+          role="dialog"
+          aria-modal="true"
+          aria-label="隐藏触控彩蛋收集册"
+          onClick={() => setEggModalOpen(false)}
+        >
+          <div
+            className="zoo-egg-card"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="zoo-egg-header">
+              <h2 className="zoo-egg-title">
+                🎁 隐藏互动彩蛋（{discoveredEggs.length}/
+                {EASTER_EGG_CATALOG.length}）
+              </h2>
+              <button
+                type="button"
+                className="zoo-qr-close"
+                onClick={() => setEggModalOpen(false)}
+                aria-label="关闭彩蛋收集册"
+              >
+                ✕
+              </button>
+            </div>
+
+            <p className="zoo-egg-teaser">
+              ✨ 试试单指、双指、三指在动物身上不同部位互动吧~ 每次发现新彩蛋都会自动点亮图鉴！
+            </p>
+
+            <div className="zoo-egg-grid">
+              {EASTER_EGG_CATALOG.map((egg, index) => {
+                const unlocked = discoveredEggs.includes(egg.id);
+                return (
+                  <div
+                    key={egg.id}
+                    className={`zoo-egg-item ${unlocked ? '' : 'locked'}`}
+                  >
+                    <div className="zoo-egg-emoji">
+                      {unlocked ? egg.emoji : '❓'}
+                    </div>
+                    <div className="zoo-egg-meta">
+                      <span className="zoo-egg-name">
+                        {unlocked ? egg.title : `神秘彩蛋 #${index + 1}`}
+                      </span>
+                      <span className="zoo-egg-sub">
+                        {unlocked
+                          ? `“${egg.comicText}”`
+                          : '试试单指、双指、三指在动物身上不同部位互动吧~'}
+                      </span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="zoo-egg-footer">
+              <span className="zoo-qr-note">
+                {allEggsFound
+                  ? '🏆 太强啦！8 个隐藏彩蛋已全部集齐！'
+                  : `还差 ${EASTER_EGG_CATALOG.length - discoveredEggs.length} 个神秘彩蛋等你发掘`}
+              </span>
+              <button
+                type="button"
+                className="toon-btn toon-btn-white"
+                onClick={handleResetEggs}
+                disabled={discoveredEggs.length === 0}
+              >
+                🔄 重置收集
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Bright Cream Cartoon Popover Modal for Phone Wireless Mic Pairing */}
       {qrModalOpen && (
@@ -466,7 +687,7 @@ export function DecibelZooApp() {
                   ? `🟢 正在实时收音（已连 ${Math.max(1, receiverSnap.connectedPhones)} 台手机 · 已收 ${receiverSnap.packetCount} 包）`
                   : receiverSnap.connectedPhones > 0
                     ? `🟡 已连 ${receiverSnap.connectedPhones} 台手机，请点手机绿色大按钮开麦！`
-                    : '用手机相机或浏览器扫码，对着吼即可拉长车机上的动物，还能遥控切换动物！'}
+                    : '用手机相机或浏览器扫码，对着吼即可拉长车机上的动物，还能遥控切换 5 只动物！'}
               </p>
 
               <div className="zoo-qr-actions">

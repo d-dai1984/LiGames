@@ -14,12 +14,13 @@ interface PhoneMicControllerProps {
 }
 
 type RemoteAnimalOption = {
-  id: 'giraffe' | 'rabbit' | 'elephant' | 'monkey';
+  id: 'marmot' | 'giraffe' | 'rabbit' | 'elephant' | 'monkey';
   emoji: string;
   label: string;
 };
 
 const REMOTE_ANIMALS: readonly RemoteAnimalOption[] = [
+  { id: 'marmot', emoji: '🦫', label: '土拨鼠' },
   { id: 'giraffe', emoji: '🦒', label: '长颈鹿' },
   { id: 'rabbit', emoji: '🐰', label: '兔子' },
   { id: 'elephant', emoji: '🐘', label: '大象' },
@@ -122,7 +123,7 @@ export function PhoneMicController({ roomId }: PhoneMicControllerProps) {
   const [pitchHz, setPitchHz] = useState<number | null>(null);
   const [isPulsing, setIsPulsing] = useState(false);
   const [selectedAnimal, setSelectedAnimal] =
-    useState<RemoteAnimalOption['id']>('giraffe');
+    useState<RemoteAnimalOption['id']>('marmot');
   const [animalToast, setAnimalToast] = useState<string | null>(null);
 
   const inWeChat = isWeChatBrowser();
@@ -377,13 +378,13 @@ export function PhoneMicController({ roomId }: PhoneMicControllerProps) {
             />
           </div>
 
-          {/* 4-Animal Remote Switcher Bar for Back-Seat Passengers */}
+          {/* 5-Animal Remote Switcher Bar for Back-Seat Passengers */}
           <section className="pm-animal-card" aria-label="遥控切换车机动物">
             <div className="pm-animal-header">
               <span>🐾 遥控切换大屏动物</span>
               {animalToast && <span className="pm-animal-toast">{animalToast}</span>}
             </div>
-            <div className="pm-animal-grid">
+            <div className="pm-animal-grid pm-animal-grid-5">
               {REMOTE_ANIMALS.map((animal) => (
                 <button
                   key={animal.id}

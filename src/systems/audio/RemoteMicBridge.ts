@@ -64,7 +64,12 @@ export interface RemotePingPacket {
   ua?: string;
 }
 
-export type RemoteAnimalId = 'giraffe' | 'rabbit' | 'elephant' | 'monkey';
+export type RemoteAnimalId =
+  | 'marmot'
+  | 'giraffe'
+  | 'rabbit'
+  | 'elephant'
+  | 'monkey';
 
 export interface RemoteCmdPacket {
   t: 'cmd';
@@ -85,6 +90,7 @@ export type PhoneToCarPacket =
   | RemoteCmdPacket;
 
 const VALID_REMOTE_ANIMALS: ReadonlySet<string> = new Set<RemoteAnimalId>([
+  'marmot',
   'giraffe',
   'rabbit',
   'elephant',
@@ -148,14 +154,14 @@ export function rotateRoomId(): string {
 
 export function buildPhoneJoinUrl(roomId: string): string {
   if (typeof window === 'undefined') {
-    return `?role=phone&room=${encodeURIComponent(roomId)}&v=4`;
+    return `?role=phone&room=${encodeURIComponent(roomId)}&v=5`;
   }
   const url = new URL(window.location.href);
   url.search = '';
   url.hash = '';
   url.searchParams.set('role', 'phone');
   url.searchParams.set('room', roomId);
-  url.searchParams.set('v', '4');
+  url.searchParams.set('v', '5');
   return url.toString();
 }
 

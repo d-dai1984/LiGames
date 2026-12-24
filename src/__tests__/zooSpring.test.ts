@@ -29,17 +29,19 @@ function runSteps(
 }
 
 describe('Decibel Zoo spring physics & RemoteMicBridge commands', () => {
-  it('defines all 4 cartoon animals with expected accents and initial spring frame', () => {
+  it('defines all 5 cartoon animals with marmot first and expected accents', () => {
     expect(ANIMAL_LIST.map((a) => a.id)).toEqual([
+      'marmot',
       'giraffe',
       'rabbit',
       'elephant',
       'monkey',
     ]);
-    expect(ANIMAL_LIST[0].accentColor).toBe('#F7C331');
-    expect(ANIMAL_LIST[1].accentColor).toBe('#FF9EB5');
-    expect(ANIMAL_LIST[2].accentColor).toBe('#94A3B8');
-    expect(ANIMAL_LIST[3].accentColor).toBe('#D97736');
+    expect(ANIMAL_LIST[0].accentColor).toBe('#C68B59');
+    expect(ANIMAL_LIST[1].accentColor).toBe('#F7C331');
+    expect(ANIMAL_LIST[2].accentColor).toBe('#FF9EB5');
+    expect(ANIMAL_LIST[3].accentColor).toBe('#94A3B8');
+    expect(ANIMAL_LIST[4].accentColor).toBe('#D97736');
 
     const initial = createInitialZooSpringFrame();
     expect(initial.db).toBe(30);
@@ -205,10 +207,10 @@ describe('Decibel Zoo spring physics & RemoteMicBridge commands', () => {
     expect(spiked.stretch).toBeGreaterThanOrEqual(-0.18);
   });
 
-  it('bumps phone join URL to v=4 and deduplicates remote animal commands across parallel lines', () => {
+  it('bumps phone join URL to v=5 and deduplicates remote animal commands across parallel lines', () => {
     const url = buildPhoneJoinUrl('ROOM88');
     expect(url).toContain('room=ROOM88');
-    expect(url).toContain('v=4');
+    expect(url).toContain('v=5');
 
     const globalReceived: RemoteAnimalId[] = [];
     const unsubscribe = onRemoteAnimalCommand((animal) => {

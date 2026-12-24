@@ -268,9 +268,9 @@ export function FlatWorldBackdrop({
 
   const geometries = useMemo(() => {
     const skyPlane = new THREE.PlaneGeometry(280, 140);
-    const farHill = createHillGeometry(0.45, 0.72, 0.11, 0.5, 0.35, 0.22, 1.2);
-    const midHill = createHillGeometry(-0.78, 0.58, 0.14, 2.1, 0.28, 0.27, 0.4);
-    const frontHill = createHillGeometry(-1.95, 0.42, 0.16, 0.2, 0.22, 0.31, 2.7);
+    const farHill = createHillGeometry(0.95, 0.68, 0.11, 0.5, 0.32, 0.22, 1.2);
+    const midHill = createHillGeometry(-0.22, 0.52, 0.14, 2.1, 0.26, 0.27, 0.4);
+    const frontHill = createHillGeometry(-1.12, 0.34, 0.16, 0.2, 0.18, 0.31, 2.7);
     const cloud = createFlatCloudGeometry();
     const dot = new THREE.CircleGeometry(1, 16);
     const leafTall = createTropicalFrondGeometry(2.6, 0.74);
@@ -331,8 +331,8 @@ export function FlatWorldBackdrop({
         const angle = (nextPseudoRandom() * 0.88 + 0.06) * Math.PI;
         const speed = (4.2 + nextPseudoRandom() * 6.5) * power;
         p.active = true;
-        p.x = (nextPseudoRandom() - 0.5) * 1.4;
-        p.y = -0.3 + nextPseudoRandom() * 1.5;
+        p.x = (nextPseudoRandom() - 0.5) * 1.8;
+        p.y = 0.8 + nextPseudoRandom() * 1.8;
         p.vx = Math.cos(angle) * speed * (nextPseudoRandom() > 0.5 ? 1 : -1) * 1.05;
         p.vy = Math.abs(Math.sin(angle)) * speed + 2.2;
         p.rot = nextPseudoRandom() * Math.PI * 2;
@@ -367,8 +367,17 @@ export function FlatWorldBackdrop({
 
     const stretch = Math.max(0, Math.min(1.5, snap.stretch));
     const jitter = Math.max(0, Math.min(2, snap.jitter));
+    const activeEgg = snap.egg?.activeEgg ?? null;
+    const isDisco = activeEgg === 'three-finger-disco';
+    const isSneezeBlast =
+      activeEgg === 'sneeze-blast' && snap.egg?.eggPhase === 'active';
     const isBursting = snap.isBursting;
-    const isLoud = snap.tier === 'shout' || snap.tier === 'burst' || isBursting;
+    const isLoud =
+      snap.tier === 'shout' ||
+      snap.tier === 'burst' ||
+      isBursting ||
+      isDisco ||
+      isSneezeBlast;
 
     // 1. Drift puffy flat white clouds seamlessly across panoramic sky
     const windBoost = 1 + stretch * 1.4 + (isBursting ? 1.8 : 0);
@@ -399,10 +408,11 @@ export function FlatWorldBackdrop({
     let bottomY = -3.55;
     let leafScale = 1.0;
     if (camera instanceof THREE.PerspectiveCamera) {
-      const distToLeaves = Math.max(1, camera.position.z - 2.55);
+      const distToLeaves = Math.max(0.8, camera.position.z - 2.25);
       const halfH = distToLeaves * Math.tan((camera.fov * Math.PI) / 360);
       edgeHalfW = Math.min(58, halfH * camera.aspect);
-      leafScale = Math.max(0.85, halfH / 4.2);
+      // Keep leaves compact in close-up big-face mode so they frame corners without blocking the face
+      leafScale = Math.max(0.42, Math.min(1.9, halfH / 4.8));
       bottomY = camera.position.y - halfH - 0.18 * leafScale;
     }
 
@@ -411,19 +421,19 @@ export function FlatWorldBackdrop({
       (0.06 + stretch * 0.14 + (isBursting ? 0.16 : 0) + jitter * 0.05);
 
     if (leftLeavesRef.current) {
-      leftLeavesRef.current.position.set(-edgeHalfW + 0.12 * leafScale, bottomY, 2.55);
+      leftLeavesRef.current.position.set(-edgeHalfW + 0.1 * leafScale, bottomY, 2.25);
       leftLeavesRef.current.scale.setScalar(leafScale);
       leftLeavesRef.current.rotation.z = -0.14 + soundWaveSway;
     }
     if (rightLeavesRef.current) {
-      rightLeavesRef.current.position.set(edgeHalfW - 0.12 * leafScale, bottomY, 2.55);
+      rightLeavesRef.current.position.set(edgeHalfW - 0.1 * leafScale, bottomY, 2.25);
       rightLeavesRef.current.scale.setScalar(leafScale);
       rightLeavesRef.current.rotation.z = 0.14 - soundWaveSway * 1.05;
     }
 
     // 4. Expanding soundwave rings pool (zero GC)
     pool.ringCooldown -= dt;
-    if (isBursting && pool.ringCooldown <= 0) {
+    if ((isBursting || isDisco || isSneezeBlast) && pool.ringCooldown <= 0) {
       spawnSoundRing(8.8, 0.72);
       pool.ringCooldown = 0.18;
     } else if (snap.tier === 'shout' && pool.ringCooldown <= 0) {
@@ -461,17 +471,18 @@ export function FlatWorldBackdrop({
 
     // 5. Flat colorful confetti explosion pool (zero GC)
     pool.confettiCooldown -= dt;
-    if (isBursting && !pool.wasBursting) {
+    const isParty = isBursting || isDisco || isSneezeBlast;
+    if (isParty && !pool.wasBursting) {
       spawnConfettiBatch(26, 1.35);
       pool.confettiCooldown = 0.14;
-    } else if (isBursting && pool.confettiCooldown <= 0) {
+    } else if (isParty && pool.confettiCooldown <= 0) {
       spawnConfettiBatch(10, 1.15);
       pool.confettiCooldown = 0.16;
     } else if (snap.tier === 'shout' && pool.confettiCooldown <= 0) {
       spawnConfettiBatch(4, 0.85);
       pool.confettiCooldown = 0.24;
     }
-    pool.wasBursting = isBursting;
+    pool.wasBursting = isParty;
 
     for (let i = 0; i < CONFETTI_COUNT; i += 1) {
       const p = pool.confetti[i];
