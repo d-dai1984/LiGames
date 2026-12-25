@@ -1,6 +1,6 @@
 /**
  * 创作者个人信息与社交媒体配置。
- * 修改此处即可更新大厅「关于我」弹窗中的称呼、简介或新增更多社交媒体平台。
+ * 修改此处即可更新大厅「关于我」弹窗中的昵称、简介、头像或社交媒体平台。
  */
 
 export type CreatorSocialPlatformId = 'xiaohongshu' | 'weibo' | (string & {});
@@ -16,21 +16,35 @@ export interface CreatorSocialLink {
 
 export interface CreatorProfile {
   displayName: string;
+  accountMeta: string;
   roleBadge: string;
+  avatarUrl: string;
+  bioLines: readonly string[];
   bio: string;
   socials: readonly CreatorSocialLink[];
 }
 
+const BIO_LINES = [
+  '家庭摄影 / 汽车摄影 / 风光摄影 / 手机摄影',
+  '熟练使用PS但不会画画的设计师',
+  '喜欢各种数码设备和奇奇怪怪东西的大龄男青年',
+  '有两个娃，一男一女，有两部车，都是绿牌',
+  '理想汽车野生摄影师',
+] as const;
+
 export const CREATOR_PROFILE: CreatorProfile = {
-  displayName: '小游戏创作者',
-  roleBadge: '独立制作 · 持续更新中',
-  bio: '喜欢折腾轻松解压的互动小游戏，希望给旅途小憩与家人朋友聚会带来更多欢笑。欢迎在小红书和微博关注我，第一时间获取新游戏上线动态，也欢迎私信分享你的好玩点子。',
+  displayName: '呆呆阿呆',
+  accountMeta: '小红书号：d_dai1984 · IP属地：广东',
+  roleBadge: '汽车博主 · 摄影师',
+  avatarUrl: './covers/creator-avatar.jpg',
+  bioLines: BIO_LINES,
+  bio: BIO_LINES.join('\n'),
   socials: [
     {
       id: 'xiaohongshu',
       platform: '小红书',
       badgeText: '小红书',
-      description: '查看小游戏开发日常、试玩视频与更新预告',
+      description: '家庭 / 汽车 / 风光摄影与车载小游戏日常',
       url: 'https://www.xiaohongshu.com/user/profile/55b036655894462e7a5802e1?xsec_token=ABwU9pf6fhmQ3R5qFEuF6pAZStasN9gWiN4YBFk0mn1QE=&xsec_source=pc_user',
       accentColor: '#FF2442',
     },

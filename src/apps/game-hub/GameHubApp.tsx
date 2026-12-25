@@ -403,78 +403,7 @@ export function GameHubApp() {
               })}
             </nav>
 
-            {/* 4. Frosty Ice-Blue Creator & Social Connect Banner */}
-            <section
-              className="arcade-creator-banner"
-              aria-label="创作者与社交媒体入口"
-            >
-              <div className="arcade-creator-copy">
-                <h2 className="arcade-creator-heading">
-                  喜欢这些小游戏？欢迎关注创作者主页
-                </h2>
-              </div>
-
-              <div className="arcade-medallion-row" aria-label="社媒与玩法亮点">
-                <button
-                  type="button"
-                  className="arcade-medallion arcade-medallion-red"
-                  title="小红书主页与扫码"
-                  aria-label="查看小红书主页与扫码"
-                  onClick={() => setAboutOpen(true)}
-                >
-                  红
-                </button>
-                <button
-                  type="button"
-                  className="arcade-medallion arcade-medallion-orange"
-                  title="微博主页与扫码"
-                  aria-label="查看微博主页与扫码"
-                  onClick={() => setAboutOpen(true)}
-                >
-                  微
-                </button>
-                <span
-                  className="arcade-medallion arcade-medallion-blue"
-                  title="声控互动"
-                >
-                  麦
-                </span>
-                <span
-                  className="arcade-medallion arcade-medallion-green"
-                  title="手势识别"
-                >
-                  手
-                </span>
-                <span
-                  className="arcade-medallion arcade-medallion-purple"
-                  title="3D 粒子"
-                >
-                  星
-                </span>
-                <span
-                  className="arcade-medallion arcade-medallion-amber"
-                  title="物理弹射"
-                >
-                  弓
-                </span>
-                <span
-                  className="arcade-medallion arcade-medallion-teal"
-                  title="桌球竞技"
-                >
-                  球
-                </span>
-              </div>
-
-              <button
-                type="button"
-                className="arcade-creator-cta"
-                onClick={() => setAboutOpen(true)}
-              >
-                关于我
-              </button>
-            </section>
-
-            {/* 5. Vertical Real-Screenshot Game Poster Cards Shelf */}
+            {/* 4. Vertical Real-Screenshot Game Poster Cards Shelf */}
             <section
               className="arcade-shelf-section"
               aria-label="小游戏合集列表"

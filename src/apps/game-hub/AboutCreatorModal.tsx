@@ -117,6 +117,7 @@ export function AboutCreatorModal({ open, onClose }: AboutCreatorModalProps) {
   const socials = getCreatorSocialLinks();
   const [qrMap, setQrMap] = useState<Record<string, string>>({});
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [avatarFailed, setAvatarFailed] = useState(false);
   const copyTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -209,18 +210,27 @@ export function AboutCreatorModal({ open, onClose }: AboutCreatorModalProps) {
         <div className="hub-about-header">
           <div className="hub-about-identity">
             <div className="hub-about-avatar">
-              <CreatorAvatarBadgeSvg />
+              {!avatarFailed && CREATOR_PROFILE.avatarUrl ? (
+                <img
+                  className="hub-about-avatar-img"
+                  src={CREATOR_PROFILE.avatarUrl}
+                  alt={CREATOR_PROFILE.displayName}
+                  onError={() => setAvatarFailed(true)}
+                />
+              ) : (
+                <CreatorAvatarBadgeSvg />
+              )}
             </div>
             <div className="hub-about-heading">
               <div className="hub-about-title-row">
                 <h2 id="about-creator-title" className="hub-about-title">
-                  关于我
+                  {CREATOR_PROFILE.displayName}
                 </h2>
                 <span className="hub-about-badge">
                   {CREATOR_PROFILE.roleBadge}
                 </span>
               </div>
-              <p className="hub-about-name">{CREATOR_PROFILE.displayName}</p>
+              <p className="hub-about-name">{CREATOR_PROFILE.accountMeta}</p>
             </div>
           </div>
 
@@ -234,7 +244,13 @@ export function AboutCreatorModal({ open, onClose }: AboutCreatorModalProps) {
           </button>
         </div>
 
-        <p className="hub-about-bio">{CREATOR_PROFILE.bio}</p>
+        <div className="hub-about-bio">
+          <ul className="hub-about-bio-list">
+            {CREATOR_PROFILE.bioLines.map((line) => (
+              <li key={line}>{line}</li>
+            ))}
+          </ul>
+        </div>
 
         <div className="hub-social-grid">
           {socials.map((item) => {

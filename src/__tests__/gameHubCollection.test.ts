@@ -168,11 +168,29 @@ describe('Game Hub mini-game collection registry', () => {
 });
 
 describe('Creator profile and social media links', () => {
-  it('exposes Xiaohongshu and Weibo links with exact user-provided URLs', () => {
+  it('exposes Xiaohongshu creator profile bio, avatar, and exact social links', () => {
     const links = getCreatorSocialLinks();
 
-    expect(CREATOR_PROFILE.displayName.trim().length).toBeGreaterThan(0);
-    expect(CREATOR_PROFILE.bio.trim().length).toBeGreaterThan(0);
+    expect(CREATOR_PROFILE.displayName).toBe('呆呆阿呆');
+    expect(CREATOR_PROFILE.accountMeta).toContain('d_dai1984');
+    expect(CREATOR_PROFILE.bioLines).toEqual([
+      '家庭摄影 / 汽车摄影 / 风光摄影 / 手机摄影',
+      '熟练使用PS但不会画画的设计师',
+      '喜欢各种数码设备和奇奇怪怪东西的大龄男青年',
+      '有两个娃，一男一女，有两部车，都是绿牌',
+      '理想汽车野生摄影师',
+    ]);
+    expect(CREATOR_PROFILE.bio).toContain('理想汽车野生摄影师');
+    expect(CREATOR_PROFILE.avatarUrl).toBe('./covers/creator-avatar.jpg');
+
+    const avatarDiskPath = path.resolve(
+      process.cwd(),
+      'public',
+      CREATOR_PROFILE.avatarUrl.replace(/^\.\//, ''),
+    );
+    expect(fs.existsSync(avatarDiskPath)).toBe(true);
+    expect(fs.statSync(avatarDiskPath).size).toBeGreaterThan(2000);
+
     expect(links.map((item) => item.id)).toEqual(['xiaohongshu', 'weibo']);
 
     const xhs = links.find((item) => item.id === 'xiaohongshu');
