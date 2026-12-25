@@ -1,17 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import {
-  buildFormSubmitPayload,
-  buildSubmissionMailtoUrl,
+  buildUrlOnlyFormSubmitPayload,
   GAME_SUBMISSION_CONFIG,
   interpretFormSubmitResponse,
   normalizeSubmittedGameUrl,
-  validateGameSubmissionDraft,
+  validateSubmittedGameUrl,
 } from '../config/gameSubmission';
 
-describe('Game submission configuration', () => {
-  it('configures exact bottom banner title, CTA, and confirmed QQ email endpoint', () => {
+describe('Game submission configuration (URL-only)', () => {
+  it('configures exact bottom banner title, CTA, toast copy, and confirmed QQ email endpoint', () => {
     expect(GAME_SUBMISSION_CONFIG.title).toBe('登记我的小游戏');
-    expect(GAME_SUBMISSION_CONFIG.ctaLabel).toBe('登记我的小游戏');
+    expect(GAME_SUBMISSION_CONFIG.ctaLabel).toBe('提交登记');
+    expect(GAME_SUBMISSION_CONFIG.successToastMessage).toContain('提交成功');
     expect(GAME_SUBMISSION_CONFIG.recipientEmail).toBe('d-dai1984@qq.com');
     expect(GAME_SUBMISSION_CONFIG.ajaxEndpoint).toBe(
       'https://formsubmit.co/ajax/d-dai1984@qq.com',
@@ -47,65 +47,46 @@ describe('normalizeSubmittedGameUrl', () => {
   });
 });
 
-describe('validateGameSubmissionDraft', () => {
-  it('rejects drafts missing game title or valid URL with clear Chinese messages', () => {
-    const missingTitle = validateGameSubmissionDraft({
-      gameTitle: '   ',
-      gameUrl: 'https://example.com/game',
-    });
-    expect(missingTitle.valid).toBe(false);
-    if (!missingTitle.valid) {
-      expect(missingTitle.errorMessage).toContain('游戏名称');
+describe('validateSubmittedGameUrl', () => {
+  it('rejects empty and invalid URLs with clear Chinese messages', () => {
+    const emptyRes = validateSubmittedGameUrl('   ');
+    expect(emptyRes.valid).toBe(false);
+    if (!emptyRes.valid) {
+      expect(emptyRes.errorMessage).toBe('请先输入小游戏网址');
     }
 
-    const badUrl = validateGameSubmissionDraft({
-      gameTitle: '弹珠大作战',
-      gameUrl: 'javascript:alert(1)',
-    });
-    expect(badUrl.valid).toBe(false);
-    if (!badUrl.valid) {
-      expect(badUrl.errorMessage).toContain('链接');
+    const badRes = validateSubmittedGameUrl('javascript:alert(1)');
+    expect(badRes.valid).toBe(false);
+    if (!badRes.valid) {
+      expect(badRes.errorMessage).toContain('网址');
     }
+
+    const localRes = validateSubmittedGameUrl('http://localhost:5173');
+    expect(localRes.valid).toBe(false);
   });
 
-  it('returns trimmed and normalized fields when valid', () => {
-    const result = validateGameSubmissionDraft({
-      gameTitle: '  弹珠大作战  ',
-      gameUrl: '  example.github.io/pinball  ',
-      gameplaySummary: '  单指触控物理弹珠  ',
-      authorContact: '  小红书@测试作者  ',
-    });
-
-    expect(result).toEqual({
+  it('returns normalizedUrl when valid', () => {
+    expect(
+      validateSubmittedGameUrl('  zwxll.github.io/galaxy-christmas-tree  '),
+    ).toEqual({
       valid: true,
-      normalized: {
-        gameTitle: '弹珠大作战',
-        gameUrl: 'https://example.github.io/pinball',
-        gameplaySummary: '单指触控物理弹珠',
-        authorContact: '小红书@测试作者',
-      },
+      normalizedUrl: 'https://zwxll.github.io/galaxy-christmas-tree',
     });
   });
 });
 
-describe('buildFormSubmitPayload and response interpretation', () => {
-  it('builds structured table email payload for FormSubmit AJAX', () => {
-    const payload = buildFormSubmitPayload({
-      gameTitle: '星河弹珠',
-      gameUrl: 'https://example.github.io/star-pinball',
-      gameplaySummary: '',
-      authorContact: '',
-    });
+describe('buildUrlOnlyFormSubmitPayload and response interpretation', () => {
+  it('builds minimal URL-only table payload for FormSubmit AJAX', () => {
+    const payload = buildUrlOnlyFormSubmitPayload(
+      'https://zwxll.github.io/galaxy-christmas-tree',
+    );
 
     expect(payload).toEqual({
-      _subject: '【小游戏游乐场】新小游戏投稿：星河弹珠',
+      _subject: '【小游戏游乐场】新小游戏网址投稿：zwxll.github.io',
       _template: 'table',
       _captcha: 'false',
       _honey: '',
-      游戏名称: '星河弹珠',
-      游戏链接: 'https://example.github.io/star-pinball',
-      玩法简介: '未填写',
-      作者称呼或联系方式: '未填写',
+      游戏网址: 'https://zwxll.github.io/galaxy-christmas-tree',
       提交来源: 'LiGames 小游戏游乐场 (https://d-dai1984.github.io/LiGames/)',
     });
   });
@@ -139,20 +120,5 @@ describe('buildFormSubmitPayload and response interpretation', () => {
     if (!failed.ok) {
       expect(failed.errorMessage.length).toBeGreaterThan(0);
     }
-  });
-
-  it('builds a clean mailto fallback link to d-dai1984@qq.com', () => {
-    const href = buildSubmissionMailtoUrl({
-      gameTitle: '星河弹珠',
-      gameUrl: 'https://example.github.io/star-pinball',
-      gameplaySummary: '双人同屏弹珠',
-      authorContact: '阿明',
-    });
-
-    expect(href.startsWith('mailto:d-dai1984@qq.com?subject=')).toBe(true);
-    expect(decodeURIComponent(href)).toContain('星河弹珠');
-    expect(decodeURIComponent(href)).toContain(
-      'https://example.github.io/star-pinball',
-    );
   });
 });

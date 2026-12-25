@@ -1,18 +1,22 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import type {
   CockpitAppId,
   MiniGameCategoryId,
   PlayableMiniGameManifest,
 } from '../../foundation/types';
 import { useCockpitStore } from '../../store/useCockpitStore';
-import { GAME_SUBMISSION_CONFIG } from '../../config/gameSubmission';
+import {
+  buildUrlOnlyFormSubmitPayload,
+  GAME_SUBMISSION_CONFIG,
+  interpretFormSubmitResponse,
+  validateSubmittedGameUrl,
+} from '../../config/gameSubmission';
 import {
   filterMiniGamesByCategory,
   getPlayableMiniGames,
   MINI_GAME_CATEGORIES,
 } from '../registry';
 import { AboutCreatorModal } from './AboutCreatorModal';
-import { SubmitGameModal } from './SubmitGameModal';
 
 /* ==========================================================================
    Glossy 3D-Shaded Mini Category Icons
@@ -176,14 +180,92 @@ export function GameHubApp() {
   const [selectedCategory, setSelectedCategory] =
     useState<MiniGameCategoryId>('all');
   const [aboutOpen, setAboutOpen] = useState(false);
-  const [submitOpen, setSubmitOpen] = useState(false);
   const [quickGameUrl, setQuickGameUrl] = useState('');
-  const [modalInitialUrl, setModalInitialUrl] = useState('');
+  const [honeypot, setHoneypot] = useState('');
+  const [submittingUrl, setSubmittingUrl] = useState(false);
+  const [toast, setToast] = useState<{
+    id: number;
+    tone: 'success' | 'error';
+    message: string;
+  } | null>(null);
   const shelfRef = useRef<HTMLDivElement>(null);
+  const quickInputRef = useRef<HTMLInputElement>(null);
+  const toastTimerRef = useRef<number | null>(null);
+  const toastSeqRef = useRef(0);
 
-  const openSubmitModal = (prefillUrl = '') => {
-    setModalInitialUrl(prefillUrl.trim());
-    setSubmitOpen(true);
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
+
+  const showToast = (tone: 'success' | 'error', message: string) => {
+    toastSeqRef.current += 1;
+    setToast({ id: toastSeqRef.current, tone, message });
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => {
+      setToast(null);
+      toastTimerRef.current = null;
+    }, 3200);
+  };
+
+  const handleQuickSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (submittingUrl) return;
+
+    const validation = validateSubmittedGameUrl(quickGameUrl);
+    if (!validation.valid) {
+      showToast('error', validation.errorMessage);
+      quickInputRef.current?.focus();
+      return;
+    }
+
+    if (honeypot.trim().length > 0) {
+      setQuickGameUrl('');
+      showToast('success', GAME_SUBMISSION_CONFIG.successToastMessage);
+      return;
+    }
+
+    setSubmittingUrl(true);
+    try {
+      const payload = buildUrlOnlyFormSubmitPayload(validation.normalizedUrl);
+      const response = await fetch(GAME_SUBMISSION_CONFIG.ajaxEndpoint, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
+        body: JSON.stringify(payload),
+      });
+
+      let responseData: unknown = null;
+      try {
+        responseData = await response.json();
+      } catch {
+        responseData = null;
+      }
+
+      const interpreted = interpretFormSubmitResponse(
+        response.status,
+        responseData,
+      );
+
+      if (!interpreted.ok) {
+        showToast('error', interpreted.errorMessage);
+        return;
+      }
+
+      setQuickGameUrl('');
+      showToast('success', GAME_SUBMISSION_CONFIG.successToastMessage);
+    } catch {
+      showToast('error', '提交暂时失败，请检查网络后重试');
+    } finally {
+      setSubmittingUrl(false);
+    }
   };
 
   const allGames = useMemo<PlayableMiniGameManifest[]>(
@@ -580,25 +662,38 @@ export function GameHubApp() {
 
               <form
                 className="arcade-submit-quickform"
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  openSubmitModal(quickGameUrl);
-                }}
+                onSubmit={(event) => void handleQuickSubmit(event)}
+                noValidate
               >
                 <input
+                  type="text"
+                  name="_honey"
+                  value={honeypot}
+                  onChange={(event) => setHoneypot(event.target.value)}
+                  tabIndex={-1}
+                  autoComplete="off"
+                  className="arcade-submit-honeypot"
+                  aria-hidden="true"
+                />
+                <input
+                  ref={quickInputRef}
                   type="text"
                   inputMode="url"
                   className="arcade-submit-quickinput"
                   value={quickGameUrl}
                   onChange={(event) => setQuickGameUrl(event.target.value)}
-                  placeholder="粘贴你的小游戏链接 https://..."
-                  aria-label="小游戏链接快速输入"
+                  placeholder={GAME_SUBMISSION_CONFIG.placeholder}
+                  aria-label="小游戏网址"
+                  disabled={submittingUrl}
                 />
                 <button
                   type="submit"
                   className="arcade-btn arcade-btn-primary arcade-submit-cta"
+                  disabled={submittingUrl}
                 >
-                  {GAME_SUBMISSION_CONFIG.ctaLabel}
+                  {submittingUrl
+                    ? GAME_SUBMISSION_CONFIG.submittingLabel
+                    : GAME_SUBMISSION_CONFIG.ctaLabel}
                 </button>
               </form>
             </section>
@@ -609,13 +704,21 @@ export function GameHubApp() {
           open={aboutOpen}
           onClose={() => setAboutOpen(false)}
         />
-        <SubmitGameModal
-          open={submitOpen}
-          initialUrl={modalInitialUrl}
-          onClose={() => setSubmitOpen(false)}
-          onSubmitted={() => setQuickGameUrl('')}
-        />
       </div>
+
+      {toast && (
+        <div
+          key={toast.id}
+          className={`arcade-toast arcade-toast-${toast.tone}`}
+          role={toast.tone === 'error' ? 'alert' : 'status'}
+          aria-live="polite"
+        >
+          <span className="arcade-toast-icon" aria-hidden="true">
+            {toast.tone === 'success' ? '✓' : '!'}
+          </span>
+          <span className="arcade-toast-text">{toast.message}</span>
+        </div>
+      )}
     </div>
   );
 }
