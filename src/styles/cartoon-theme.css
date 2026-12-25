@@ -6,34 +6,32 @@
    ========================================================================== */
 
 :root {
-  --toon-cream: #fbf8ee;
-  --toon-cream-soft: #f4eedb;
-  --toon-cream-lip: #e3d9bc;
+  --toon-cream: #f5f9ff;
+  --toon-cream-soft: #eaf3ff;
+  --toon-cream-lip: #cfe2fb;
   --toon-white: #ffffff;
-  --toon-white-lip: #cfe8f6;
+  --toon-white-lip: #cfe2fb;
   --toon-sky: #3ccbe0;
   --toon-sky-deep: #24adc2;
   --toon-grass-light: #a8dc3b;
-  --toon-grass: #88c417;
-  --toon-grass-deep: #73b512;
-  --toon-leaf-dark: #3e6b08;
-  --toon-yellow: #f7c331;
-  --toon-yellow-lip: #d69c0d;
-  --toon-blue: #1689fc;
-  --toon-blue-lip: #0d6dd6;
-  --toon-green: #88c417;
-  --toon-green-lip: #62940b;
-  --toon-orange: #ff6b35;
-  --toon-orange-lip: #d94e1f;
-  --toon-pink: #ff6b9d;
-  --toon-brown: #3a2313;
-  --toon-brown-muted: #7a5a42;
+  --toon-grass: #22c55e;
+  --toon-grass-deep: #16a34a;
+  --toon-leaf-dark: #15803d;
+  --toon-yellow: #ffb822;
+  --toon-yellow-lip: #d98200;
+  --toon-blue: #2183f6;
+  --toon-blue-lip: #156be0;
+  --toon-green: #22c55e;
+  --toon-green-lip: #16a34a;
+  --toon-orange: #ff7b1a;
+  --toon-orange-lip: #d95b00;
+  --toon-pink: #ff4d6d;
+  --toon-brown: #0f172a;
+  --toon-brown-muted: #5a6d8a;
   --toon-font:
     'PingFang SC',
-    'Hiragino Maru Gothic ProN',
     'HarmonyOS Sans SC',
-    'Nunito',
-    'Rounded Mplus 1c',
+    'Inter',
     -apple-system,
     BlinkMacSystemFont,
     'Segoe UI',

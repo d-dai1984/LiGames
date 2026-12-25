@@ -1,0 +1,1651 @@
+/* ==========================================================================
+   Electric Ice-White Arcade Portal Design System
+   Bright crisp white portal card, sky-ice outer atmosphere, electric cobalt
+   blue primary accent (#2183F6), dual glossy hero banners, colorful icon
+   category chips, frosty ice-blue creator banner, and 7-jewel vertical
+   gradient game poster cards.
+   ========================================================================== */
+
+:root {
+  --arcade-bg-top: #dceeff;
+  --arcade-bg-bottom: #9cc9ff;
+  --arcade-surface: #ffffff;
+  --arcade-ice: #f5f9ff;
+  --arcade-ice-deep: #eaf3ff;
+  --arcade-border: #dce8fa;
+  --arcade-border-strong: #c6dfff;
+  --arcade-ink: #0f172a;
+  --arcade-ink-muted: #5a6d8a;
+  --arcade-blue: #2183f6;
+  --arcade-blue-deep: #156be0;
+  --arcade-blue-soft: #eef5ff;
+  --arcade-font:
+    'PingFang SC',
+    'HarmonyOS Sans SC',
+    'Inter',
+    -apple-system,
+    BlinkMacSystemFont,
+    'Segoe UI',
+    Roboto,
+    sans-serif;
+}
+
+/* ==========================================================================
+   1. Outer Sky-Ice Canvas & Crisp White Portal Window
+   ========================================================================== */
+
+.game-hub-viewport {
+  position: absolute;
+  inset: 0;
+  container-type: size;
+  background: linear-gradient(
+    180deg,
+    var(--arcade-bg-top) 0%,
+    var(--arcade-bg-bottom) 100%
+  );
+}
+
+.game-hub-root {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow-y: auto;
+  overflow-x: hidden;
+  touch-action: pan-y;
+  -webkit-overflow-scrolling: touch;
+  padding: 16px 22px 24px;
+  background:
+    radial-gradient(
+      circle at 14% 8%,
+      rgba(255, 255, 255, 0.78) 0%,
+      transparent 38%
+    ),
+    radial-gradient(
+      circle at 88% 12%,
+      rgba(56, 152, 255, 0.24) 0%,
+      transparent 40%
+    ),
+    linear-gradient(
+      180deg,
+      var(--arcade-bg-top) 0%,
+      var(--arcade-bg-bottom) 100%
+    );
+  color: var(--arcade-ink);
+  font-family: var(--arcade-font);
+}
+
+.cockpit-screen-frame:not(.simulated) .game-hub-root {
+  padding-top: max(16px, env(safe-area-inset-top));
+  padding-bottom: max(24px, env(safe-area-inset-bottom));
+  padding-left: max(22px, env(safe-area-inset-left));
+  padding-right: max(22px, env(safe-area-inset-right));
+}
+
+.cockpit-screen-frame.with-system-bars .game-hub-root {
+  padding-top: calc(36px + 12px);
+  padding-bottom: calc(64px + 14px);
+}
+
+.hub-shell-card {
+  max-width: 1380px;
+  width: 100%;
+  margin: 0 auto;
+  background: var(--arcade-surface);
+  border: 2px solid var(--arcade-border-strong);
+  border-radius: 24px;
+  box-shadow:
+    0 22px 54px rgba(17, 79, 178, 0.16),
+    0 0 0 1px rgba(255, 255, 255, 0.92) inset;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.hub-shell-body {
+  padding: 16px 22px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+/* ==========================================================================
+   2. Minimal Crisp White Top Navigation Bar
+   ========================================================================== */
+
+.arcade-navbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 12px 22px;
+  background: var(--arcade-surface);
+  border-bottom: 1px solid #edf3fb;
+}
+
+.cockpit-screen-frame[data-debug-mode='true'] .arcade-navbar {
+  padding-right: 196px;
+}
+
+.arcade-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.arcade-menu-badge {
+  width: 38px;
+  height: 38px;
+  flex-shrink: 0;
+  border-radius: 10px;
+  border: 1px solid #e3ecf8;
+  background: #f5f8fe;
+  color: #3b4f6e;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition:
+    background-color 120ms ease,
+    border-color 120ms ease,
+    transform 80ms ease;
+}
+
+.arcade-menu-badge:active {
+  transform: scale(0.95);
+}
+
+.arcade-brand-mark {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.arcade-brand-title-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.arcade-brand-title {
+  margin: 0;
+  font-size: 21px;
+  font-weight: 900;
+  line-height: 1.1;
+  letter-spacing: 0.01em;
+  background: linear-gradient(90deg, #1b73f0 0%, #20a7e8 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.arcade-count-chip {
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: #eef5ff;
+  border: 1px solid #d5e6ff;
+  color: #1870eb;
+  font-size: 12px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.arcade-brand-sub {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  color: #2183f6;
+}
+
+.arcade-brand-rule {
+  display: inline-block;
+  width: 24px;
+  height: 3px;
+  border-radius: 99px;
+  background: linear-gradient(90deg, #1974f0 0%, #3dc5ff 100%);
+}
+
+.arcade-nav-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.arcade-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 0 18px;
+  border-radius: 10px;
+  font-family: var(--arcade-font);
+  font-size: 14px;
+  font-weight: 800;
+  white-space: nowrap;
+  text-decoration: none;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: manipulation;
+  transition:
+    transform 80ms ease,
+    box-shadow 120ms ease,
+    background-color 120ms ease;
+}
+
+.arcade-btn:active {
+  transform: scale(0.97);
+}
+
+.arcade-btn-outline {
+  background: #ffffff;
+  border: 1.5px solid #e1ebf7;
+  color: var(--arcade-ink);
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.04);
+}
+
+.arcade-btn-primary {
+  background: linear-gradient(180deg, #2e8fff 0%, #1772ef 100%);
+  border: 1px solid #166de6;
+  color: #ffffff;
+  box-shadow: 0 4px 12px rgba(23, 114, 239, 0.28);
+}
+
+.arcade-btn:focus-visible,
+.arcade-hero-cta:focus-visible,
+.arcade-cat-pill:focus-visible,
+.arcade-creator-cta:focus-visible,
+.arcade-medallion:focus-visible,
+.arcade-see-all-btn:focus-visible,
+.arcade-arrow-btn:focus-visible,
+.arcade-poster-card:focus-visible,
+.hub-about-close:focus-visible,
+.arcade-social-open-btn:focus-visible,
+.arcade-social-copy-btn:focus-visible {
+  outline: 2.5px solid #2183f6;
+  outline-offset: 2px;
+}
+
+/* ==========================================================================
+   3. Dual Glossy Featured Hero Banners
+   ========================================================================== */
+
+.arcade-hero-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.arcade-hero-card {
+  position: relative;
+  min-height: 210px;
+  border-radius: 18px;
+  padding: 22px 24px;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  color: #ffffff;
+}
+
+.arcade-hero-blue {
+  background: linear-gradient(135deg, #74d1ff 0%, #2b86ff 52%, #0e52d5 100%);
+  box-shadow: 0 12px 28px rgba(21, 101, 224, 0.24);
+}
+
+.arcade-hero-amber {
+  background: linear-gradient(135deg, #ff8f17 0%, #ffb428 56%, #ffdf64 100%);
+  box-shadow: 0 12px 28px rgba(234, 134, 15, 0.24);
+}
+
+.arcade-hero-copy {
+  position: relative;
+  z-index: 2;
+  max-width: 51%;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.arcade-hero-title {
+  margin: 0;
+  font-size: clamp(26px, 2.4vw, 34px);
+  font-weight: 900;
+  line-height: 1.08;
+  letter-spacing: -0.01em;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.14);
+}
+
+.arcade-hero-subhead {
+  margin: 0;
+  font-size: clamp(17px, 1.5vw, 21px);
+  font-weight: 800;
+  line-height: 1.2;
+  opacity: 0.96;
+}
+
+.arcade-hero-desc {
+  margin: 4px 0 12px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.45;
+  color: rgba(255, 255, 255, 0.92);
+}
+
+.arcade-hero-cta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 24px;
+  border: none;
+  border-radius: 11px;
+  background: #ffffff;
+  color: #0f172a;
+  font-family: var(--arcade-font);
+  font-size: 14.5px;
+  font-weight: 900;
+  text-decoration: none;
+  cursor: pointer;
+  box-shadow: 0 8px 18px rgba(15, 23, 42, 0.16);
+  transition:
+    transform 90ms ease,
+    box-shadow 120ms ease;
+}
+
+.arcade-hero-cta:active {
+  transform: scale(0.96);
+}
+
+.arcade-hero-art {
+  position: absolute;
+  right: 4px;
+  bottom: -4px;
+  width: 47%;
+  height: 104%;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.arcade-hero-shot-wrap {
+  position: absolute;
+  right: 18px;
+  top: 50%;
+  transform: translateY(-50%) perspective(700px) rotateY(-7deg) rotateZ(1.5deg);
+  width: 43%;
+  height: 78%;
+  border-radius: 14px;
+  overflow: hidden;
+  border: 2.5px solid rgba(255, 255, 255, 0.82);
+  box-shadow:
+    0 14px 32px rgba(8, 25, 68, 0.32),
+    0 0 0 1px rgba(255, 255, 255, 0.3) inset;
+  background: #0f172a;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.arcade-hero-shot {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
+  object-position: center;
+}
+
+/* ==========================================================================
+   4. Colorful-Icon Category Pill Strip
+   ========================================================================== */
+
+.arcade-cat-strip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 2px 1px;
+  scrollbar-width: none;
+}
+
+.arcade-cat-strip::-webkit-scrollbar {
+  display: none;
+}
+
+.arcade-cat-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 40px;
+  padding: 0 14px;
+  border-radius: 11px;
+  background: var(--arcade-ice);
+  border: 1px solid #e6effa;
+  color: #334155;
+  font-family: var(--arcade-font);
+  font-size: 13.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition:
+    transform 80ms ease,
+    background-color 120ms ease,
+    border-color 120ms ease,
+    color 120ms ease;
+}
+
+.arcade-cat-pill:active {
+  transform: scale(0.97);
+}
+
+.arcade-cat-pill.active {
+  background: linear-gradient(180deg, #2d8eff 0%, #1974f0 100%);
+  border-color: #1974f0;
+  color: #ffffff;
+  box-shadow: 0 4px 12px rgba(25, 116, 240, 0.26);
+}
+
+.arcade-cat-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.06);
+  font-size: 12px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.arcade-cat-pill.active .arcade-cat-count {
+  background: rgba(255, 255, 255, 0.24);
+  color: #ffffff;
+}
+
+/* ==========================================================================
+   5. Frosty Ice-Blue Creator & Social Connect Banner
+   ========================================================================== */
+
+.arcade-creator-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 22px;
+  border-radius: 16px;
+  background: linear-gradient(180deg, #f9fcff 0%, #e9f3ff 100%);
+  border: 1px solid #d6e7ff;
+  box-shadow: 0 8px 22px rgba(33, 131, 246, 0.08);
+}
+
+.arcade-creator-heading {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--arcade-ink);
+  white-space: nowrap;
+}
+
+.arcade-medallion-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.arcade-medallion {
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  border: 2px solid #ffffff;
+  color: #ffffff;
+  font-family: var(--arcade-font);
+  font-size: 13px;
+  font-weight: 900;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 4px 10px rgba(15, 23, 42, 0.14);
+  padding: 0;
+}
+
+button.arcade-medallion {
+  cursor: pointer;
+  transition: transform 90ms ease;
+}
+
+button.arcade-medallion:active {
+  transform: scale(0.92);
+}
+
+.arcade-medallion-red {
+  background: linear-gradient(135deg, #ff4760 0%, #e11d48 100%);
+}
+
+.arcade-medallion-orange {
+  background: linear-gradient(135deg, #ff9f1c 0%, #ea580c 100%);
+}
+
+.arcade-medallion-blue {
+  background: linear-gradient(135deg, #4fa8ff 0%, #1d70eb 100%);
+}
+
+.arcade-medallion-green {
+  background: linear-gradient(135deg, #34d399 0%, #059669 100%);
+}
+
+.arcade-medallion-purple {
+  background: linear-gradient(135deg, #a78bfa 0%, #7c3aed 100%);
+}
+
+.arcade-medallion-amber {
+  background: linear-gradient(135deg, #fbbf24 0%, #d97706 100%);
+}
+
+.arcade-medallion-teal {
+  background: linear-gradient(135deg, #22d3ee 0%, #0284c7 100%);
+}
+
+.arcade-creator-cta {
+  flex-shrink: 0;
+  min-height: 42px;
+  padding: 0 24px;
+  border-radius: 11px;
+  background: #ffffff;
+  border: 1.5px solid #cfe2ff;
+  color: var(--arcade-ink);
+  font-family: var(--arcade-font);
+  font-size: 14.5px;
+  font-weight: 800;
+  cursor: pointer;
+  box-shadow: 0 4px 14px rgba(33, 131, 246, 0.14);
+  transition: transform 80ms ease;
+}
+
+.arcade-creator-cta:active {
+  transform: scale(0.96);
+}
+
+/* ==========================================================================
+   6. Vertical Jewel-Gradient Game Poster Shelf ("Originals" Row)
+   ========================================================================== */
+
+.arcade-shelf-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.arcade-shelf-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.arcade-shelf-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.arcade-shelf-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 800;
+  color: var(--arcade-ink);
+}
+
+.arcade-shelf-filter-tag {
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: #eef5ff;
+  color: #1870eb;
+  font-size: 12px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.arcade-shelf-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.arcade-see-all-btn {
+  height: 30px;
+  padding: 0 12px;
+  border: none;
+  border-radius: 8px;
+  background: linear-gradient(180deg, #2e8fff 0%, #1772ef 100%);
+  color: #ffffff;
+  font-family: var(--arcade-font);
+  font-size: 12.5px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.arcade-arrow-btn {
+  width: 30px;
+  height: 30px;
+  border: 1px solid #d8e7fb;
+  border-radius: 8px;
+  background: #eef5ff;
+  color: #2183f6;
+  font-size: 18px;
+  font-weight: 900;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.arcade-arrow-btn.is-primary {
+  background: #2183f6;
+  border-color: #2183f6;
+  color: #ffffff;
+}
+
+.arcade-poster-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 13px;
+}
+
+.arcade-poster-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  min-height: 214px;
+  padding: 12px 8px 14px;
+  border-radius: 16px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  text-decoration: none;
+  color: #ffffff;
+  text-align: center;
+  font-family: var(--arcade-font);
+  cursor: pointer;
+  overflow: hidden;
+  box-shadow: 0 10px 22px rgba(15, 23, 42, 0.14);
+  transition:
+    transform 120ms ease,
+    box-shadow 140ms ease;
+}
+
+.arcade-poster-card::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+    circle at 50% 22%,
+    rgba(255, 255, 255, 0.22) 0%,
+    transparent 62%
+  );
+  pointer-events: none;
+}
+
+.arcade-poster-card:active {
+  transform: scale(0.97);
+}
+
+.arcade-poster-card.tone-emerald {
+  background: linear-gradient(180deg, #163b2d 0%, #1d744d 54%, #26b864 100%);
+}
+
+.arcade-poster-card.tone-purple {
+  background: linear-gradient(180deg, #2d1652 0%, #6d26ba 54%, #a837f5 100%);
+}
+
+.arcade-poster-card.tone-amber {
+  background: linear-gradient(180deg, #3c2612 0%, #9f6315 54%, #eba01e 100%);
+}
+
+.arcade-poster-card.tone-teal {
+  background: linear-gradient(180deg, #11373d 0%, #167277 54%, #1bb8aa 100%);
+}
+
+.arcade-poster-card.tone-sapphire {
+  background: linear-gradient(180deg, #14254c 0%, #1d51ae 54%, #2583ff 100%);
+}
+
+.arcade-poster-card.tone-crimson {
+  background: linear-gradient(180deg, #3e1324 0%, #a21a40 54%, #f0295d 100%);
+}
+
+.arcade-poster-card.tone-cyan {
+  background: linear-gradient(180deg, #10323f 0%, #136b82 54%, #19adc0 100%);
+}
+
+.arcade-poster-card.is-photo-card {
+  justify-content: flex-end;
+  background: #0f172a;
+}
+
+.arcade-poster-card.is-photo-card::before {
+  display: none;
+}
+
+.arcade-poster-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
+  object-position: center;
+  z-index: 0;
+  transition: transform 220ms ease;
+}
+
+.arcade-poster-card.is-photo-card:active .arcade-poster-img {
+  transform: scale(1.03);
+}
+
+.arcade-poster-card[data-game-id='midnight-billiards'] .arcade-poster-img {
+  object-position: 76% center;
+}
+
+.arcade-poster-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background: linear-gradient(
+    180deg,
+    rgba(8, 15, 32, 0.08) 0%,
+    rgba(8, 15, 32, 0.06) 44%,
+    rgba(8, 15, 32, 0.72) 76%,
+    rgba(8, 15, 32, 0.94) 100%
+  );
+}
+
+.arcade-poster-scrim.scrim-emerald {
+  background: linear-gradient(
+    180deg,
+    rgba(8, 24, 18, 0.06) 0%,
+    rgba(8, 24, 18, 0.05) 46%,
+    rgba(13, 62, 41, 0.78) 78%,
+    rgba(10, 48, 32, 0.95) 100%
+  );
+}
+
+.arcade-poster-scrim.scrim-purple {
+  background: linear-gradient(
+    180deg,
+    rgba(18, 12, 38, 0.06) 0%,
+    rgba(18, 12, 38, 0.08) 46%,
+    rgba(45, 22, 82, 0.8) 78%,
+    rgba(30, 14, 58, 0.95) 100%
+  );
+}
+
+.arcade-poster-scrim.scrim-amber {
+  background: linear-gradient(
+    180deg,
+    rgba(24, 16, 8, 0.06) 0%,
+    rgba(24, 16, 8, 0.06) 46%,
+    rgba(66, 39, 12, 0.78) 78%,
+    rgba(46, 26, 8, 0.95) 100%
+  );
+}
+
+.arcade-poster-scrim.scrim-teal {
+  background: linear-gradient(
+    180deg,
+    rgba(8, 24, 28, 0.04) 0%,
+    rgba(8, 24, 28, 0.06) 48%,
+    rgba(11, 52, 58, 0.78) 78%,
+    rgba(7, 36, 42, 0.95) 100%
+  );
+}
+
+.arcade-poster-scrim.scrim-sapphire {
+  background: linear-gradient(
+    180deg,
+    rgba(10, 20, 44, 0.06) 0%,
+    rgba(10, 20, 44, 0.06) 48%,
+    rgba(14, 38, 86, 0.82) 78%,
+    rgba(10, 26, 62, 0.95) 100%
+  );
+}
+
+.arcade-poster-scrim.scrim-crimson {
+  background: linear-gradient(
+    180deg,
+    rgba(30, 10, 20, 0.06) 0%,
+    rgba(30, 10, 20, 0.06) 46%,
+    rgba(74, 18, 42, 0.8) 78%,
+    rgba(48, 11, 28, 0.95) 100%
+  );
+}
+
+.arcade-poster-badge {
+  position: absolute;
+  top: 9px;
+  right: 9px;
+  z-index: 3;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: rgba(15, 23, 42, 0.44);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1.3;
+  backdrop-filter: blur(4px);
+}
+
+.arcade-poster-art-wrap {
+  position: relative;
+  z-index: 2;
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding-top: 6px;
+}
+
+.arcade-poster-svg {
+  width: 100%;
+  max-width: 140px;
+  height: 122px;
+  display: block;
+}
+
+.arcade-poster-footer {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding-top: 4px;
+}
+
+.arcade-poster-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 900;
+  line-height: 1.15;
+  letter-spacing: 0.02em;
+  color: #ffffff;
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.28);
+  white-space: nowrap;
+}
+
+.arcade-poster-sub {
+  margin: 0;
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1.25;
+  color: rgba(255, 255, 255, 0.88);
+  white-space: nowrap;
+}
+
+/* ==========================================================================
+   7. Ice-White Modern About Creator Modal (AboutCreatorModal)
+   ========================================================================== */
+
+.hub-about-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 46;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(15, 23, 42, 0.48);
+  backdrop-filter: blur(8px);
+  font-family: var(--arcade-font);
+  color: var(--arcade-ink);
+}
+
+.cockpit-screen-frame.simulated .hub-about-modal {
+  position: absolute;
+}
+
+.hub-about-card {
+  width: min(820px, 100%);
+  max-height: calc(100% - 16px);
+  overflow-y: auto;
+  touch-action: pan-y;
+  padding: 24px 26px;
+  border-radius: 22px;
+  background: #ffffff;
+  border: 1.5px solid #d4e5ff;
+  box-shadow: 0 24px 64px rgba(15, 52, 115, 0.26);
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.hub-about-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.hub-about-identity {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+
+.hub-about-avatar {
+  width: 56px;
+  height: 56px;
+  flex-shrink: 0;
+  border-radius: 16px;
+  background: #eef5ff;
+  border: 2px solid #d6e7ff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.hub-about-heading {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.hub-about-title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.hub-about-title {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 900;
+  color: var(--arcade-ink);
+  line-height: 1.15;
+}
+
+.hub-about-badge {
+  padding: 4px 10px;
+  border-radius: 8px;
+  background: #eef5ff;
+  border: 1px solid #d5e6ff;
+  color: #1870eb;
+  font-size: 12.5px;
+  font-weight: 800;
+}
+
+.hub-about-name {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--arcade-ink-muted);
+}
+
+.hub-about-close {
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+  border-radius: 12px;
+  border: 1.5px solid #e2ecf9;
+  background: #f6f9fe;
+  color: var(--arcade-ink);
+  font-size: 20px;
+  font-weight: 800;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 2px 8px rgba(15, 52, 115, 0.08);
+  transition: transform 80ms ease;
+}
+
+.hub-about-close:active {
+  transform: scale(0.95);
+}
+
+.hub-about-bio {
+  margin: 0;
+  padding: 14px 18px;
+  border-radius: 14px;
+  background: linear-gradient(180deg, #f8fbff 0%, #edf4ff 100%);
+  border: 1px solid #dce9fe;
+  color: #1e293b;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.6;
+}
+
+.hub-social-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.hub-social-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 16px;
+  border-radius: 16px;
+  background: #ffffff;
+  border: 1.5px solid #e2ecf9;
+  box-shadow: 0 6px 18px rgba(15, 52, 115, 0.06);
+}
+
+.hub-social-qr-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.hub-social-qr-frame {
+  width: 108px;
+  height: 108px;
+  padding: 6px;
+  border-radius: 12px;
+  background: #ffffff;
+  border: 1.5px solid #dce8fa;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.hub-social-qr-img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: contain;
+}
+
+.hub-social-qr-loading {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--arcade-ink-muted);
+}
+
+.hub-social-qr-tip {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--arcade-ink-muted);
+  white-space: nowrap;
+}
+
+.hub-social-info-col {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  flex: 1;
+}
+
+.hub-social-platform-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.hub-social-platform-row svg {
+  flex-shrink: 0;
+}
+
+.hub-social-platform-text {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.hub-social-platform-name {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 900;
+  color: var(--arcade-ink);
+  line-height: 1.2;
+}
+
+.hub-social-platform-desc {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--arcade-ink-muted);
+  line-height: 1.4;
+}
+
+.hub-social-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.arcade-social-open-btn,
+.arcade-social-copy-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 42px;
+  padding: 0 14px;
+  border-radius: 10px;
+  font-family: var(--arcade-font);
+  font-size: 14px;
+  font-weight: 800;
+  white-space: nowrap;
+  text-decoration: none;
+  cursor: pointer;
+  flex: 1;
+  transition: transform 80ms ease;
+}
+
+.arcade-social-open-btn {
+  border: none;
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.14);
+}
+
+.arcade-social-copy-btn {
+  background: #f4f8ff;
+  border: 1.5px solid #d9e6fa;
+  color: var(--arcade-ink);
+}
+
+.arcade-social-open-btn:active,
+.arcade-social-copy-btn:active {
+  transform: scale(0.96);
+}
+
+/* ==========================================================================
+   8. Crisp White In-App External Game Stage (ExternalGameStage)
+   ========================================================================== */
+
+.external-game-stage {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  background: #0b101b;
+  font-family: var(--arcade-font);
+  color: var(--arcade-ink);
+}
+
+.cockpit-screen-frame.with-system-bars .external-game-stage {
+  top: 36px;
+  bottom: 64px;
+}
+
+.external-game-topbar {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 58px;
+  padding: 8px 18px;
+  background: #ffffff;
+  border-bottom: 1.5px solid #e1ebf9;
+  box-shadow: 0 4px 14px rgba(15, 52, 115, 0.08);
+  z-index: 4;
+}
+
+.cockpit-screen-frame:not(.simulated) .external-game-topbar {
+  padding-top: max(8px, env(safe-area-inset-top));
+  padding-left: max(16px, env(safe-area-inset-left));
+  padding-right: max(16px, env(safe-area-inset-right));
+}
+
+.cockpit-screen-frame[data-debug-mode='true'] .external-game-topbar {
+  padding-right: 196px;
+}
+
+.external-back-btn,
+.external-open-btn {
+  min-height: 40px;
+  padding: 0 16px;
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.external-title-group {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+}
+
+.external-game-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 900;
+  color: var(--arcade-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.external-control-chip {
+  padding: 4px 11px;
+  border-radius: 999px;
+  background: #eef5ff;
+  border: 1px solid #d5e6ff;
+  color: #1870eb;
+  font-size: 12.5px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.external-game-frame-wrap {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  background: #0b101b;
+}
+
+.external-game-iframe {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  display: block;
+  background: #0b101b;
+}
+
+.external-loading-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  pointer-events: none;
+}
+
+.external-loading-pill {
+  padding: 11px 22px;
+  border-radius: 12px;
+  background: #ffffff;
+  border: 1.5px solid #d5e6ff;
+  color: var(--arcade-ink);
+  font-size: 15px;
+  font-weight: 800;
+  box-shadow: 0 10px 26px rgba(15, 23, 42, 0.25);
+}
+
+.external-fallback-box {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  padding: 24px;
+  background: #f5f9ff;
+  text-align: center;
+}
+
+.external-fallback-title {
+  margin: 0;
+  font-size: 26px;
+  font-weight: 900;
+  color: var(--arcade-ink);
+}
+
+.external-fallback-desc {
+  margin: 0;
+  max-width: 480px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--arcade-ink-muted);
+  line-height: 1.55;
+}
+
+.external-fallback-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+}
+
+/* ==========================================================================
+   9. Responsive Container Queries (16:9 / 6K Panoramic / Tablet / Mobile)
+   ========================================================================== */
+
+@container (max-width: 1240px) {
+  .arcade-poster-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@container (min-width: 960px) and (max-height: 580px) {
+  .game-hub-root {
+    padding: 8px 14px 12px;
+  }
+
+  .hub-shell-card {
+    border-radius: 18px;
+  }
+
+  .arcade-navbar {
+    padding: 8px 16px;
+  }
+
+  .cockpit-screen-frame[data-debug-mode='true'] .arcade-navbar {
+    padding-right: 164px;
+  }
+
+  .hub-shell-body {
+    padding: 12px 16px 16px;
+    gap: 10px;
+  }
+
+  .arcade-hero-card {
+    min-height: 156px;
+    padding: 14px 18px;
+  }
+
+  .arcade-hero-title {
+    font-size: 24px;
+  }
+
+  .arcade-hero-subhead {
+    font-size: 15px;
+  }
+
+  .arcade-hero-desc {
+    display: none;
+  }
+
+  .arcade-hero-cta {
+    min-height: 38px;
+    padding: 0 18px;
+    font-size: 13.5px;
+    margin-top: 8px;
+  }
+
+  .arcade-creator-banner {
+    padding: 10px 16px;
+  }
+
+  .arcade-poster-grid {
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .arcade-poster-card {
+    min-height: 176px;
+    padding: 10px 6px 12px;
+  }
+
+  .arcade-poster-svg {
+    height: 92px;
+  }
+
+  .arcade-poster-title {
+    font-size: 15px;
+  }
+
+  .arcade-poster-sub {
+    font-size: 10.5px;
+  }
+}
+
+@container (max-width: 920px) {
+  .arcade-hero-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .arcade-creator-banner {
+    flex-wrap: wrap;
+    justify-content: space-between;
+  }
+
+  .arcade-poster-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .hub-social-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Mobile Portrait (390x844 iPhone & compact split screens) */
+@container (max-width: 600px) {
+  .game-hub-root {
+    padding: 0;
+    background: #ffffff;
+  }
+
+  .cockpit-screen-frame:not(.simulated) .game-hub-root {
+    padding-top: env(safe-area-inset-top);
+    padding-bottom: max(18px, env(safe-area-inset-bottom));
+    padding-left: env(safe-area-inset-left);
+    padding-right: env(safe-area-inset-right);
+  }
+
+  .hub-shell-card {
+    border: none;
+    border-radius: 0;
+    box-shadow: none;
+  }
+
+  .arcade-navbar {
+    padding: 10px 14px;
+    gap: 8px;
+  }
+
+  .cockpit-screen-frame[data-debug-mode='true'] .arcade-navbar {
+    padding-right: 54px;
+  }
+
+  .arcade-menu-badge {
+    width: 34px;
+    height: 34px;
+  }
+
+  .arcade-brand-title {
+    font-size: 17px;
+  }
+
+  .arcade-count-chip {
+    display: none;
+  }
+
+  .arcade-btn {
+    min-height: 36px;
+    padding: 0 12px;
+    font-size: 13px;
+  }
+
+  .hub-shell-body {
+    padding: 12px 14px 20px;
+    gap: 14px;
+  }
+
+  .arcade-hero-grid {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+
+  .arcade-hero-card {
+    min-height: 174px;
+    padding: 16px;
+    border-radius: 16px;
+  }
+
+  .arcade-hero-copy {
+    max-width: 54%;
+  }
+
+  .arcade-hero-title {
+    font-size: 22px;
+  }
+
+  .arcade-hero-subhead {
+    font-size: 14px;
+  }
+
+  .arcade-hero-desc {
+    font-size: 12px;
+    margin: 3px 0 8px;
+  }
+
+  .arcade-hero-cta {
+    min-height: 38px;
+    padding: 0 18px;
+    font-size: 13.5px;
+  }
+
+  .arcade-hero-art {
+    width: 44%;
+    right: -4px;
+  }
+
+  .arcade-hero-shot-wrap {
+    right: 12px;
+    width: 39%;
+    height: 70%;
+    border-radius: 12px;
+    border-width: 2px;
+    transform: translateY(-50%) rotateZ(1deg);
+  }
+
+  .arcade-creator-banner {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+    padding: 14px;
+    border-radius: 14px;
+  }
+
+  .arcade-creator-heading {
+    font-size: 14.5px;
+    white-space: normal;
+  }
+
+  .arcade-medallion-row {
+    justify-content: flex-start;
+  }
+
+  .arcade-medallion {
+    width: 30px;
+    height: 30px;
+    font-size: 12px;
+  }
+
+  .arcade-creator-cta {
+    width: 100%;
+    min-height: 40px;
+  }
+
+  .arcade-shelf-title {
+    font-size: 16.5px;
+  }
+
+  .arcade-arrow-btn {
+    display: none;
+  }
+
+  .arcade-poster-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+
+  .arcade-poster-card {
+    min-height: 204px;
+    padding: 10px 8px 12px;
+  }
+
+  .arcade-poster-svg {
+    height: 112px;
+  }
+
+  .arcade-poster-title {
+    font-size: 16.5px;
+  }
+
+  .arcade-poster-sub {
+    font-size: 11px;
+  }
+
+  .hub-about-modal {
+    padding: 12px;
+  }
+
+  .hub-about-card {
+    padding: 16px;
+    gap: 14px;
+    border-radius: 18px;
+  }
+
+  .hub-about-title {
+    font-size: 20px;
+  }
+
+  .hub-about-bio {
+    padding: 12px 14px;
+    font-size: 13.5px;
+  }
+
+  .hub-social-card {
+    padding: 12px;
+    gap: 12px;
+  }
+
+  .hub-social-qr-frame {
+    width: 82px;
+    height: 82px;
+    padding: 4px;
+  }
+
+  .hub-social-platform-name {
+    font-size: 16.5px;
+  }
+
+  .arcade-social-open-btn,
+  .arcade-social-copy-btn {
+    min-height: 38px;
+    padding: 0 10px;
+    font-size: 13px;
+  }
+
+  .external-game-topbar {
+    min-height: 50px;
+    padding: 6px 10px;
+    gap: 8px;
+  }
+
+  .external-back-btn,
+  .external-open-btn {
+    min-height: 36px;
+    padding: 0 10px;
+    font-size: 12.5px;
+  }
+
+  .external-game-title {
+    font-size: 15.5px;
+  }
+
+  .external-control-chip {
+    display: none;
+  }
+}

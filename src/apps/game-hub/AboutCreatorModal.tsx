@@ -146,7 +146,7 @@ export function AboutCreatorModal({ open, onClose }: AboutCreatorModalProps) {
             margin: 1,
             errorCorrectionLevel: 'M',
             color: {
-              dark: '#3A2313',
+              dark: '#0F172A',
               light: '#FFFFFF',
             },
           });
@@ -270,29 +270,28 @@ export function AboutCreatorModal({ open, onClose }: AboutCreatorModalProps) {
                     </div>
                   </div>
 
-                  <div className="hub-social-actions">
-                    <a
-                      href={item.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="toon-btn hub-social-open-btn"
-                      style={{
-                        background: item.accentColor,
-                        color: '#FFFFFF',
-                        boxShadow: `0 4px 0 ${item.id === 'xiaohongshu' ? '#C71630' : '#CC6400'}`,
-                      }}
-                    >
-                      打开主页
-                    </a>
+        <div className="hub-social-actions">
+          <a
+            href={item.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="arcade-social-open-btn"
+            style={{
+              background: item.accentColor,
+              color: '#FFFFFF',
+            }}
+          >
+            打开主页
+          </a>
 
-                    <button
-                      type="button"
-                      className="toon-btn toon-btn-cream hub-social-copy-btn"
-                      onClick={() => void handleCopyLink(item.id, item.url)}
-                    >
-                      {isCopied ? '已复制' : '复制链接'}
-                    </button>
-                  </div>
+          <button
+            type="button"
+            className="arcade-social-copy-btn"
+            onClick={() => void handleCopyLink(item.id, item.url)}
+          >
+            {isCopied ? '已复制' : '复制链接'}
+          </button>
+        </div>
                 </div>
               </article>
             );

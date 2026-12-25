@@ -11,6 +11,15 @@ export type MiniGameCategoryId =
 
 export type MiniGameAccentTone = 'sky' | 'orange' | 'yellow' | 'green' | 'blue';
 
+export type MiniGamePosterTone =
+  | 'emerald'
+  | 'purple'
+  | 'amber'
+  | 'teal'
+  | 'sapphire'
+  | 'crimson'
+  | 'cyan';
+
 export type ExternalGameLaunchMode = 'iframe' | 'new-tab';
 
 export interface MiniGameExternalConfig {
@@ -35,6 +44,11 @@ export interface MiniGameCollectionMeta {
     | 'skywhale'
     | (string & {});
   accentTone: MiniGameAccentTone;
+  posterTone: MiniGamePosterTone;
+  posterTitle: string;
+  posterSubtitle: string;
+  badgeLabel: string;
+  screenshotUrl: string;
   external?: MiniGameExternalConfig;
 }
 

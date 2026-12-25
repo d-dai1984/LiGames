@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   filterMiniGamesByCategory,
@@ -96,6 +98,19 @@ describe('Game Hub mini-game collection registry', () => {
       expect(meta.ctaLabel.trim().length).toBeGreaterThan(0);
       expect(meta.coverId.trim().length).toBeGreaterThan(0);
       expect(meta.accentTone.trim().length).toBeGreaterThan(0);
+      expect(meta.posterTone.trim().length).toBeGreaterThan(0);
+      expect(meta.posterTitle.trim().length).toBeGreaterThan(0);
+      expect(meta.posterSubtitle.trim().length).toBeGreaterThan(0);
+      expect(meta.badgeLabel.trim().length).toBeGreaterThan(0);
+      expect(meta.screenshotUrl).toMatch(/^\.\/covers\/[a-z0-9-]+\.jpg$/);
+
+      const diskPath = path.resolve(
+        process.cwd(),
+        'public',
+        meta.screenshotUrl.replace(/^\.\//, ''),
+      );
+      expect(fs.existsSync(diskPath)).toBe(true);
+      expect(fs.statSync(diskPath).size).toBeGreaterThan(5000);
 
       const playerCopy = [
         game.title,
@@ -105,10 +120,16 @@ describe('Game Hub mini-game collection registry', () => {
         meta.playersLabel,
         meta.controlLabel,
         meta.ctaLabel,
+        meta.posterTitle,
+        meta.posterSubtitle,
+        meta.badgeLabel,
         ...meta.highlights,
       ].join(' ');
       expect(playerCopy).not.toMatch(forbiddenJargon);
     }
+
+    const posterTones = games.map((g) => g.collectionMeta.posterTone);
+    expect(new Set(posterTones).size).toBe(games.length);
   });
 
   it('filters playable mini-games accurately across all 5 categories', () => {

@@ -38,7 +38,7 @@ export function ExternalGameStage() {
       <header className="external-game-topbar">
         <button
           type="button"
-          className="toon-btn toon-btn-white external-back-btn"
+          className="arcade-btn arcade-btn-outline external-back-btn"
           onClick={() => setActiveAppId('game-hub')}
         >
           ← 返回大厅
@@ -55,7 +55,7 @@ export function ExternalGameStage() {
           href={external.url}
           target="_blank"
           rel="noopener noreferrer"
-          className="toon-btn toon-btn-cream external-open-btn"
+          className="arcade-btn arcade-btn-primary external-open-btn"
         >
           独立窗口打开 ↗
         </a>

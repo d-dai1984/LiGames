@@ -4,6 +4,7 @@ import { App } from './App';
 import { initVersionAutoRefresh } from './systems/version/autoRefreshOnUpdate';
 import './styles/cockpit.css';
 import './styles/cartoon-theme.css';
+import './styles/arcade-hub.css';
 import './styles/mic-verifier.css';
 import './styles/phone-mic.css';
 

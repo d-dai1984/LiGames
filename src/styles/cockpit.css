@@ -13,8 +13,8 @@ body,
   width: 100%;
   height: 100dvh;
   overflow: hidden;
-  background-color: #04060a;
-  color: #eef5ff;
+  background-color: #dbeeff;
+  color: #0f172a;
   font-family:
     'PingFang SC',
     'HarmonyOS Sans SC',
@@ -36,14 +36,17 @@ body,
   display: flex;
   align-items: center;
   justify-content: center;
-  background: radial-gradient(circle at 50% 40%, #0d1626 0%, #030508 80%);
+  background:
+    radial-gradient(circle at 18% 12%, rgba(255, 255, 255, 0.72) 0%, transparent 40%),
+    radial-gradient(circle at 86% 88%, rgba(33, 131, 246, 0.28) 0%, transparent 48%),
+    linear-gradient(180deg, #dceeff 0%, #9dcaff 100%);
 }
 
 .cockpit-screen-frame {
   position: relative;
   overflow: hidden;
   container-type: size;
-  background: #070b12;
+  background: #f4f9ff;
   transition:
     width 180ms ease,
     height 180ms ease;
