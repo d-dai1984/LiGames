@@ -1,0 +1,1282 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>理想车机浏览器基座调试台 · Li Cockpit Debugger</title>
+  <style>
+    :root {
+      --bg-outer: #070d18;
+      --bg-stage: #0b1424;
+      --bg-card: rgba(15, 23, 42, 0.86);
+      --bg-card-solid: #111c32;
+      --border: rgba(148, 163, 184, 0.24);
+      --border-strong: rgba(56, 189, 248, 0.55);
+      --text-main: #f8fafc;
+      --text-sub: #94a3b8;
+      --accent: #38bdf8;
+      --accent-strong: #0284c7;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --danger: #ef4444;
+      --radius: 18px;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100dvh;
+      overflow: hidden;
+      background: var(--bg-outer);
+      color: var(--text-main);
+      font-family: 'PingFang SC', 'HarmonyOS Sans SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      overscroll-behavior: none;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    /* Outer Host for Screen Simulation */
+    .host-shell {
+      width: 100%;
+      height: 100dvh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background:
+        radial-gradient(circle at 18% 12%, rgba(56, 189, 248, 0.14) 0%, transparent 40%),
+        radial-gradient(circle at 82% 88%, rgba(34, 197, 94, 0.1) 0%, transparent 45%),
+        #050a14;
+    }
+
+    .screen-frame {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      container-type: size;
+      background: var(--bg-stage);
+      transition: width 180ms ease, height 180ms ease;
+    }
+
+    .screen-frame.simulated {
+      border: 2px solid rgba(56, 189, 248, 0.5);
+      border-radius: 20px;
+      box-shadow: 0 28px 80px rgba(0, 0, 0, 0.78), 0 0 0 1px rgba(255, 255, 255, 0.08) inset;
+    }
+
+    /* Simulated Li Auto Top Status Bar (36px) & Bottom Persistent Dock (64px) */
+    .sim-status-bar, .sim-bottom-dock {
+      position: absolute;
+      left: 0;
+      right: 0;
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      pointer-events: none;
+      z-index: 40;
+      backdrop-filter: blur(10px);
+    }
+    .sim-status-bar {
+      top: 0;
+      height: 36px;
+      padding: 0 20px;
+      background: rgba(3, 7, 15, 0.88);
+      border-bottom: 1px solid rgba(148, 163, 184, 0.28);
+      font-size: 13px;
+      color: #cbd5e1;
+    }
+    .sim-bottom-dock {
+      bottom: 0;
+      height: 64px;
+      padding: 0 28px;
+      background: rgba(3, 7, 15, 0.92);
+      border-top: 1px solid rgba(148, 163, 184, 0.3);
+      font-size: 15px;
+      font-weight: 600;
+      color: #94a3b8;
+    }
+    .screen-frame.with-system-bars .sim-status-bar,
+    .screen-frame.with-system-bars .sim-bottom-dock {
+      display: flex;
+    }
+
+    /* 16:9 Core Safe Zone Overlay Guide */
+    .safe-zone-guide {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      z-index: 35;
+      display: none;
+      align-items: stretch;
+      justify-content: center;
+    }
+    .screen-frame.show-safe-guide .safe-zone-guide {
+      display: flex;
+    }
+    .safe-zone-box {
+      height: 100%;
+      aspect-ratio: 16 / 9;
+      max-width: 100%;
+      border-left: 2px dashed rgba(34, 197, 94, 0.85);
+      border-right: 2px dashed rgba(34, 197, 94, 0.85);
+      background: rgba(34, 197, 94, 0.04);
+      position: relative;
+    }
+    .safe-zone-tag {
+      position: absolute;
+      top: 8px;
+      left: 50%;
+      transform: translateX(-50%);
+      padding: 4px 12px;
+      border-radius: 999px;
+      background: rgba(20, 83, 45, 0.9);
+      border: 1px solid rgba(74, 222, 128, 0.7);
+      color: #dcfce7;
+      font-size: 13px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+
+    /* Main Content Container respecting simulated bars + safe areas */
+    .app-viewport {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      padding-top: env(safe-area-inset-top);
+      padding-bottom: env(safe-area-inset-bottom);
+      padding-left: env(safe-area-inset-left);
+      padding-right: env(safe-area-inset-right);
+    }
+    .screen-frame.with-system-bars .app-viewport {
+      top: 36px;
+      bottom: 64px;
+    }
+
+    /* Top Bar — Automotive-grade 64px+ height & large labels */
+    .topbar {
+      flex: 0 0 auto;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 12px 16px;
+      background: rgba(8, 15, 29, 0.92);
+      border-bottom: 1px solid var(--border);
+      z-index: 20;
+    }
+
+    .brand-group {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .brand-title {
+      font-size: 20px;
+      font-weight: 800;
+      letter-spacing: 0.01em;
+      color: #f0f9ff;
+      white-space: nowrap;
+    }
+
+    .live-pill {
+      padding: 6px 12px;
+      border-radius: 999px;
+      background: rgba(14, 165, 233, 0.18);
+      border: 1px solid rgba(56, 189, 248, 0.45);
+      color: #bae6fd;
+      font-size: 15px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+
+    .nav-tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+
+    /* Automotive-grade buttons: >= 60px desktop/car, zero :hover reliance */
+    .car-btn {
+      min-height: 60px;
+      padding: 0 20px;
+      border-radius: 14px;
+      border: 1px solid var(--border);
+      background: rgba(30, 41, 59, 0.85);
+      color: var(--text-main);
+      font-size: 17px;
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      transition: transform 90ms ease, background-color 120ms ease, border-color 120ms ease;
+    }
+    .car-btn:active {
+      transform: scale(0.96);
+    }
+    .car-btn.active, .car-btn.primary {
+      background: linear-gradient(180deg, #0ea5e9 0%, #0284c7 100%);
+      border-color: #7dd3fc;
+      color: #ffffff;
+    }
+    .car-btn.danger {
+      background: linear-gradient(180deg, #ef4444 0%, #b91c1c 100%);
+      border-color: #fca5a5;
+      color: #ffffff;
+    }
+
+    /* Scrollable Panel Body */
+    .panel-scroll {
+      flex: 1 1 auto;
+      overflow-y: auto;
+      touch-action: pan-y;
+      padding: 18px 20px 28px;
+    }
+
+    .tab-pane {
+      display: none;
+      max-width: 1480px;
+      margin: 0 auto;
+    }
+    .tab-pane.active {
+      display: block;
+    }
+
+    .section-heading {
+      margin: 0 0 12px;
+      font-size: 22px;
+      font-weight: 800;
+      color: #e0f2fe;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+
+    .section-desc {
+      margin: 0 0 16px;
+      font-size: 16px;
+      line-height: 1.5;
+      color: var(--text-sub);
+    }
+
+    /* Metric Grid (Photo-friendly large typography for real-car snapshotting) */
+    .metrics-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+      gap: 14px;
+      margin-bottom: 18px;
+    }
+
+    .metric-card {
+      padding: 16px 18px;
+      border-radius: var(--radius);
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .metric-label {
+      font-size: 15px;
+      color: var(--text-sub);
+      font-weight: 600;
+    }
+    .metric-val {
+      font-size: 30px;
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+      color: #ffffff;
+      line-height: 1.15;
+    }
+    .metric-sub {
+      font-size: 14px;
+      color: #7dd3fc;
+      line-height: 1.4;
+      word-break: break-all;
+    }
+
+    .status-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 12px;
+      border-radius: 999px;
+      font-size: 15px;
+      font-weight: 700;
+      width: fit-content;
+    }
+    .status-ok { background: rgba(34, 197, 94, 0.2); color: #86efac; border: 1px solid rgba(34, 197, 94, 0.45); }
+    .status-warn { background: rgba(245, 158, 11, 0.2); color: #fde68a; border: 1px solid rgba(245, 158, 11, 0.45); }
+    .status-bad { background: rgba(239, 68, 68, 0.2); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.45); }
+
+    .ua-box {
+      padding: 14px 16px;
+      border-radius: 14px;
+      background: rgba(2, 6, 23, 0.72);
+      border: 1px solid var(--border);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 14px;
+      line-height: 1.5;
+      color: #cbd5e1;
+      word-break: break-all;
+      user-select: text;
+      -webkit-user-select: text;
+    }
+
+    /* HMI Ruler Grid */
+    .hmi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+      gap: 16px;
+    }
+
+    .hmi-card {
+      padding: 18px 20px;
+      border-radius: var(--radius);
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .hmi-card h3 {
+      margin: 0;
+      font-size: 20px;
+      color: #bae6fd;
+    }
+
+    .ruler-btn-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      align-items: center;
+    }
+
+    .sample-btn {
+      border-radius: 14px;
+      border: 2px solid rgba(255, 255, 255, 0.25);
+      font-weight: 800;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0 20px;
+      transition: transform 90ms ease;
+    }
+    .sample-btn:active { transform: scale(0.95); }
+
+    .type-row {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 8px 0;
+      border-bottom: 1px dashed rgba(148, 163, 184, 0.2);
+    }
+    .type-row:last-child { border-bottom: none; }
+
+    .qr-ruler-box {
+      display: flex;
+      align-items: center;
+      gap: 18px;
+      flex-wrap: wrap;
+    }
+    .qr-placeholder {
+      width: 224px;
+      height: 224px;
+      border-radius: 16px;
+      background: #ffffff;
+      color: #0f172a;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 14px;
+      border: 6px solid #e2e8f0;
+      font-weight: 800;
+      font-size: 16px;
+      flex-shrink: 0;
+    }
+
+    /* Hardware Mic & Multi-Touch Lab */
+    .lab-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
+      gap: 16px;
+    }
+
+    .wave-canvas {
+      width: 100%;
+      height: 120px;
+      border-radius: 14px;
+      background: #020617;
+      border: 1px solid var(--border);
+      display: block;
+    }
+
+    .meter-track {
+      width: 100%;
+      height: 22px;
+      border-radius: 999px;
+      background: rgba(15, 23, 42, 0.9);
+      border: 1px solid var(--border);
+      overflow: hidden;
+    }
+    .meter-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, #22c55e 0%, #eab308 60%, #ef4444 100%);
+      transition: width 60ms linear;
+    }
+
+    .touch-pad {
+      position: relative;
+      width: 100%;
+      height: 280px;
+      border-radius: 16px;
+      background:
+        linear-gradient(90deg, rgba(56, 189, 248, 0.08) 0%, rgba(56, 189, 248, 0.08) 50%, rgba(244, 114, 182, 0.08) 50%, rgba(244, 114, 182, 0.08) 100%),
+        #020617;
+      border: 2px dashed rgba(56, 189, 248, 0.45);
+      touch-action: none;
+      overflow: hidden;
+    }
+    .touch-pad-divider {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      left: 50%;
+      width: 2px;
+      background: rgba(148, 163, 184, 0.35);
+      pointer-events: none;
+    }
+    .touch-zone-label {
+      position: absolute;
+      top: 10px;
+      font-size: 14px;
+      font-weight: 700;
+      color: rgba(226, 232, 240, 0.72);
+      pointer-events: none;
+    }
+    .touch-dot {
+      position: absolute;
+      width: 68px;
+      height: 68px;
+      margin-left: -34px;
+      margin-top: -34px;
+      border-radius: 50%;
+      background: rgba(56, 189, 248, 0.35);
+      border: 3px solid #38bdf8;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 16px;
+      font-weight: 800;
+      color: #ffffff;
+      pointer-events: none;
+    }
+
+    /* Preview Embed Mode */
+    .preview-bar {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-bottom: 14px;
+    }
+    .url-input {
+      flex: 1 1 300px;
+      min-height: 60px;
+      padding: 0 18px;
+      border-radius: 14px;
+      border: 1px solid var(--border-strong);
+      background: rgba(2, 6, 23, 0.85);
+      color: #ffffff;
+      font-size: 17px;
+      user-select: text;
+      -webkit-user-select: text;
+    }
+    .preview-frame-wrap {
+      width: 100%;
+      height: calc(100cqh - 230px);
+      min-height: 300px;
+      border-radius: 16px;
+      overflow: hidden;
+      border: 2px solid var(--border-strong);
+      background: #020617;
+    }
+    .preview-iframe {
+      width: 100%;
+      height: 100%;
+      border: none;
+      background: #ffffff;
+    }
+
+    /* Floating Simulator Drawer */
+    .sim-drawer {
+      position: absolute;
+      top: 84px;
+      right: 16px;
+      bottom: 16px;
+      width: min(440px, calc(100% - 32px));
+      padding: 18px;
+      border-radius: 20px;
+      background: rgba(7, 13, 26, 0.95);
+      border: 1px solid var(--border-strong);
+      backdrop-filter: blur(16px);
+      overflow-y: auto;
+      touch-action: pan-y;
+      z-index: 50;
+      display: none;
+      flex-direction: column;
+      gap: 14px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.75);
+    }
+    .sim-drawer.open { display: flex; }
+
+    .preset-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+
+    .preset-chip {
+      min-height: 62px;
+      padding: 8px 10px;
+      border-radius: 14px;
+      border: 1px solid var(--border);
+      background: rgba(30, 41, 59, 0.8);
+      color: var(--text-main);
+      text-align: left;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 3px;
+    }
+    .preset-chip.active {
+      background: rgba(14, 165, 233, 0.28);
+      border-color: #38bdf8;
+    }
+    .preset-chip .main { font-size: 15px; font-weight: 700; }
+    .preset-chip .sub { font-size: 12.5px; color: #94a3b8; }
+
+    /* Mobile / Compact Responsive Adaptation via Container Queries */
+    @container (max-width: 680px) {
+      .topbar { padding: 10px 12px; gap: 8px; }
+      .brand-title { font-size: 16px; }
+      .live-pill { font-size: 12px; padding: 4px 8px; }
+      .car-btn { min-height: 46px; padding: 0 12px; font-size: 14px; }
+      .panel-scroll { padding: 12px; }
+      .metric-val { font-size: 24px; }
+      .hmi-grid, .lab-grid { grid-template-columns: 1fr; }
+      .preset-grid { grid-template-columns: 1fr; }
+      .sim-drawer { top: 68px; right: 10px; width: calc(100% - 20px); }
+    }
+  </style>
+</head>
+<body>
+  <main class="host-shell" id="hostShell">
+    <div class="screen-frame" id="screenFrame">
+      <!-- Simulated Li Auto System Bars -->
+      <div class="sim-status-bar">
+        <span>P 驻车 · 理想智能空间（顶部状态栏 36px 模拟）</span>
+        <span>5G · 24°C · 19:40</span>
+      </div>
+      <div class="sim-bottom-dock">
+        <span>主驾 23°C</span>
+        <span>⌂ 首页 · 导航 · 音乐 · 应用（底部 Dock 64px 模拟）</span>
+        <span>副驾 24°C</span>
+      </div>
+
+      <!-- Optional 16:9 Core Safe Zone Guide -->
+      <div class="safe-zone-guide">
+        <div class="safe-zone-box">
+          <div class="safe-zone-tag">中央 16:9 核心安全区（关键按钮与核心玩法须置于绿线内）</div>
+        </div>
+      </div>
+
+      <!-- Main Cockpit Debugger UI -->
+      <div class="app-viewport">
+        <header class="topbar">
+          <div class="brand-group">
+            <span class="brand-title">🚗 理想车机基座调试台</span>
+            <span class="live-pill" id="liveSummaryPill">检测中...</span>
+          </div>
+          <nav class="nav-tabs">
+            <button type="button" class="car-btn active" data-tab="probe">1. 浏览器探针</button>
+            <button type="button" class="car-btn" data-tab="hmi">2. 字体按钮标尺</button>
+            <button type="button" class="car-btn" data-tab="lab">3. 麦与多指触控</button>
+            <button type="button" class="car-btn" data-tab="preview">4. 嵌入查页面</button>
+            <button type="button" class="car-btn primary" id="toggleSimBtn">⚙️ 屏幕尺寸仿真</button>
+          </nav>
+        </header>
+
+        <section class="panel-scroll">
+          <!-- TAB 1: Browser Telemetry Probe -->
+          <div class="tab-pane active" id="tab-probe">
+            <div class="section-heading">
+              <span>当前车机 / 浏览器实测信息（拍屏给 AI 即可精准适配）</span>
+              <button type="button" class="car-btn primary" id="copyReportBtn">📋 复制诊断 JSON</button>
+            </div>
+            <p class="section-desc">
+              上车打开本页，无需接电脑调试线即可看清真实视口尺寸、DPR 缩放、屏幕刷新率、HTTPS 安全上下文、WebGL 显卡与麦克风可用性。
+            </p>
+
+            <div class="metrics-grid">
+              <div class="metric-card">
+                <span class="metric-label">当前可视视口（CSS 逻辑像素）</span>
+                <span class="metric-val" id="mViewport">—</span>
+                <span class="metric-sub" id="mAspect">宽高比与布局归类</span>
+              </div>
+              <div class="metric-card">
+                <span class="metric-label">硬件屏幕 &amp; DPR 缩放比</span>
+                <span class="metric-val" id="mDpr">—</span>
+                <span class="metric-sub" id="mPhysical">等效物理像素</span>
+              </div>
+              <div class="metric-card">
+                <span class="metric-label">实测帧率 / 推断刷新率</span>
+                <span class="metric-val" id="mFps">—</span>
+                <span class="metric-sub" id="mTierAdvice">推荐渲染档位</span>
+              </div>
+              <div class="metric-card">
+                <span class="metric-label">安全上下文 &amp; 触控点数</span>
+                <span class="metric-val" id="mTouchMax">—</span>
+                <span class="metric-sub" id="mHttps">HTTPS 检测</span>
+              </div>
+              <div class="metric-card">
+                <span class="metric-label">WebGL 3D 渲染器</span>
+                <span class="metric-val" style="font-size: 20px;" id="mWebglStatus">—</span>
+                <span class="metric-sub" id="mGpuRenderer">GPU 信息</span>
+              </div>
+              <div class="metric-card">
+                <span class="metric-label">浏览器麦克风测试（手机/其他车机）</span>
+                <span class="metric-val" style="font-size: 22px;" id="mMicSummary">待测试</span>
+                <span class="metric-sub" id="mMicHint">已知理想车机不支持车机麦/摄像头；声控请走手机扫码连麦</span>
+              </div>
+            </div>
+
+            <div class="metric-card">
+              <span class="metric-label">User-Agent 标识（可长按复制或拍屏）</span>
+              <div class="ua-box" id="mUserAgent">—</div>
+            </div>
+          </div>
+
+          <!-- TAB 2: Real-Car HMI Typography & Button Ruler -->
+          <div class="tab-pane" id="tab-hmi">
+            <h2 class="section-heading">理想车机 HMI 按钮热区 &amp; 字号标尺（75cm 车舱实测校准）</h2>
+            <p class="section-desc">
+              请坐在主驾/副驾正常坐姿（约 70–80cm 视距）看本页并伸手点按，感受不同尺寸按钮与字号的清晰度差异。点击任意样例按钮可查看反馈。
+            </p>
+
+            <div class="hmi-grid">
+              <article class="hmi-card">
+                <h3>1. 按钮高度热区对比（严禁依赖鼠标悬停）</h3>
+                <div class="ruler-btn-row">
+                  <button type="button" class="sample-btn" data-ruler-msg="40px 仅适合手机，在车里容易点偏！" style="height:40px; font-size:13px; background:#7f1d1d; color:#fecaca;">❌ 40px 手机按钮</button>
+                  <button type="button" class="sample-btn" data-ruler-msg="56px 是车规最低及格线，适合弹窗关闭等辅助键" style="height:56px; font-size:16px; background:#78350f; color:#fde68a;">⚠️ 56px 车规底线</button>
+                </div>
+                <div class="ruler-btn-row">
+                  <button type="button" class="sample-btn" data-ruler-msg="68px / 20px 字：车机常规操作按钮黄金尺寸" style="height:68px; font-size:20px; background:#0369a1; color:#ffffff;">✅ 68px 常规推荐（20px字）</button>
+                  <button type="button" class="sample-btn" data-ruler-msg="74px / 25px 字：开始游戏、再来一局主 CTA 尺寸" style="height:74px; min-width:256px; font-size:25px; background:#15803d; color:#ffffff;">⭐ 74px 主 CTA（25px字）</button>
+                </div>
+                <div class="ruler-btn-row">
+                  <button type="button" class="sample-btn" data-ruler-msg="82px / 21px 字：底部高频切换键，盲操不误触" style="height:82px; min-width:180px; font-size:21px; background:#6d28d9; color:#ffffff;">🔥 82px 底部高频大键</button>
+                </div>
+                <div class="status-badge status-ok" id="rulerTapFeedback">👆 点按上方按钮，实测车内手指点击舒适度</div>
+              </article>
+
+              <article class="hmi-card">
+                <h3>2. 字号可读性阶梯（75cm 一臂视距）</h3>
+                <div class="type-row">
+                  <span style="font-size:12px; color:#fca5a5;">❌ 12px：车里基本看不清（禁止）</span>
+                  <span style="font-size:13px; color:#94a3b8;">12px</span>
+                </div>
+                <div class="type-row">
+                  <span style="font-size:14px; color:#fde68a;">⚠️ 14px：仅限次级小标签底线</span>
+                  <span style="font-size:13px; color:#94a3b8;">14px</span>
+                </div>
+                <div class="type-row">
+                  <span style="font-size:17px; color:#e2e8f0;">✅ 17px：车机正文 / 玩法说明推荐字号</span>
+                  <span style="font-size:13px; color:#94a3b8;">17px</span>
+                </div>
+                <div class="type-row">
+                  <span style="font-size:21px; font-weight:700; color:#ffffff;">✅ 21px：按钮文字 &amp; 卡片标题</span>
+                  <span style="font-size:13px; color:#94a3b8;">21px</span>
+                </div>
+                <div class="type-row">
+                  <span style="font-size:28px; font-weight:800; color:#7dd3fc;">⭐ 28px：页面大标题</span>
+                  <span style="font-size:13px; color:#94a3b8;">28px</span>
+                </div>
+                <div class="type-row">
+                  <span style="font-size:40px; font-weight:900; font-variant-numeric:tabular-nums; color:#4ade80;">86.4 dB</span>
+                  <span style="font-size:13px; color:#94a3b8;">40px 核心数值</span>
+                </div>
+              </article>
+
+              <article class="hmi-card">
+                <h3>3. 后排扫码二维码尺寸 &amp; 安全区自检</h3>
+                <div class="qr-ruler-box">
+                  <div class="qr-placeholder">
+                    <div>224 × 224 px</div>
+                    <div style="font-size:13px; font-weight:600; color:#475569; margin-top:6px;">
+                      带白边二维码参考框<br/>后排 1.2m 也能秒扫
+                    </div>
+                  </div>
+                  <div style="flex:1; min-width:200px; font-size:16px; line-height:1.6; color:#cbd5e1;">
+                    • 禁止用 <code>100vh</code>，改用 <code>100dvh</code><br/>
+                    • 必须开启顶部状态栏 (36px) + 底部 Dock (64px) 模拟检查是否遮挡<br/>
+                    • 理想分屏窗口下，顶栏超过 4 个按钮请改成 <b>2 行网格</b><br/>
+                    • 32:9 全景屏打开「16:9 核心安全区」参考线，防止核心信息飞到左右边角
+                  </div>
+                </div>
+              </article>
+            </div>
+          </div>
+
+          <!-- TAB 3: Mic & Multi-Touch Hardware Lab -->
+          <div class="tab-pane" id="tab-lab">
+            <h2 class="section-heading">多点触控分区实测 &amp; 手机端无线麦测试</h2>
+            <p class="section-desc">
+              已知理想车机浏览器不支持调用车载麦克风与摄像头，声控/手势玩法请直接采用「手机扫码无线桥接」方案；下方麦克风仪可用于测试手机端浏览器拾音或验证其他车型，右侧画板用于实测车机多指并发触控。
+            </p>
+
+            <div class="lab-grid">
+              <article class="hmi-card">
+                <h3>🎙️ 浏览器麦克风实测仪（手机无线麦 / 其他车机）</h3>
+                <div class="ruler-btn-row">
+                  <button type="button" class="car-btn primary" id="micToggleBtn">开启麦克风测试</button>
+                  <button type="button" class="car-btn active" id="micRawBtn">吹气/呐喊模式（关降噪）</button>
+                  <button type="button" class="car-btn" id="micCleanBtn">人声模式（开降噪）</button>
+                </div>
+                <canvas class="wave-canvas" id="waveCanvas"></canvas>
+                <div class="meter-track"><div class="meter-fill" id="dbFill"></div></div>
+                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+                  <span style="font-size:28px; font-weight:800; font-variant-numeric:tabular-nums;" id="dbReadout">30.0 dB</span>
+                  <span class="status-badge status-warn" id="micDiagBadge">尚未启动</span>
+                </div>
+                <div class="ua-box" id="micDetailLog">点击「开启麦克风测试」检查浏览器是否允许 getUserMedia、是否出现 &lt;80ms 静默拒绝或全零静音流。</div>
+              </article>
+
+              <article class="hmi-card">
+                <h3>🖐️ 多指并发触控 &amp; 主副驾双区测试</h3>
+                <div class="touch-pad" id="touchPad">
+                  <div class="touch-pad-divider"></div>
+                  <span class="touch-zone-label" style="left:14px;">主驾左区 (Driver Left)</span>
+                  <span class="touch-zone-label" style="right:14px;">副驾右区 (Passenger Right)</span>
+                </div>
+                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+                  <span class="status-badge status-ok" id="touchCountBadge">当前并发：0 指（左 0 / 右 0）</span>
+                  <span style="font-size:14px; color:#94a3b8;">支持双人同时在左右半区按住测试是否冲突</span>
+                </div>
+              </article>
+            </div>
+          </div>
+
+          <!-- TAB 4: Live URL Preview Inside Simulated Car Screens -->
+          <div class="tab-pane" id="tab-preview">
+            <h2 class="section-heading">嵌入预览你的游戏网页（多屏尺寸 + 遮挡区一键巡检）</h2>
+            <p class="section-desc">
+              输入你正在开发的本地地址（如 <code>http://localhost:5173</code>）或线上静态网址，再点右上角「⚙️ 屏幕尺寸仿真」切换 29" 6K、L 系 15.7"、老款理想 ONE 和底部 Dock 遮挡，检查界面排版合不合理。
+            </p>
+            <div class="preview-bar">
+              <input class="url-input" id="previewUrlInput" type="url" placeholder="输入游戏网页 URL，例如 https://d-dai1984.github.io/LiGames/" value="https://d-dai1984.github.io/LiGames/" />
+              <button type="button" class="car-btn primary" id="loadPreviewBtn">🚀 加载预览</button>
+              <button type="button" class="car-btn" id="clearPreviewBtn">清空</button>
+            </div>
+            <div class="preview-frame-wrap">
+              <iframe class="preview-iframe" id="previewIframe" title="车机多屏预览窗口" allow="microphone; fullscreen; autoplay"></iframe>
+            </div>
+            <p style="margin:10px 0 0; font-size:14px; color:#94a3b8;">
+              提示：如果目标网站设置了 <code>X-Frame-Options: DENY</code> 安全头，将无法在 iframe 中显示，建议直接在你的项目中集成同款仿真外壳。
+            </p>
+          </div>
+        </section>
+      </div>
+
+      <!-- Collapsible Cockpit Simulator Drawer -->
+      <aside class="sim-drawer" id="simDrawer" aria-label="理想车机屏幕仿真抽屉">
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+          <strong style="font-size:19px; color:#7dd3fc;">🖥️ 理想全系车机屏幕仿真</strong>
+          <button type="button" class="car-btn" id="closeSimBtn" style="min-height:46px; padding:0 14px; font-size:15px;">✕ 收起</button>
+        </div>
+
+        <div class="preset-grid" id="presetGrid"></div>
+        <div class="ua-box" id="presetNoteBox" style="font-size:13.5px;"></div>
+
+        <button type="button" class="car-btn" id="toggleBarsBtn">模拟顶部状态栏 (36px) + 底部 Dock (64px)</button>
+        <button type="button" class="car-btn" id="toggleSafeGuideBtn">显示中央 16:9 核心安全区参考线</button>
+      </aside>
+    </div>
+  </main>
+
+  <script>
+    (function () {
+      const PRESETS = [
+        { id: 'native', short: '实车自适应全屏', sub: '铺满当前窗口', aspect: 0, note: '真机默认模式：自动跟随当前车机或浏览器视口大小。' },
+        { id: 'li-6k-full', short: '29" 6K 通屏', sub: '6144×1728 · 32:9 · 90Hz', aspect: 6144 / 1728, note: '2025-2026 新款 MEGA / L9 Livis / i6 / i8 通屏，骁龙 8797/8295P，DPR 建议上限 2.0。' },
+        { id: 'li-6k-split', short: '29" 6K 分屏', sub: '3072×1728 · 16:9 · 90Hz', aspect: 16 / 9, note: '29 英寸全景屏主驾/副驾独立分屏，回归标准 16:9 安全视野。' },
+        { id: 'li-l-157', short: 'L系 15.7" 3K', sub: '2880×1620 · 16:9 · 60Hz', aspect: 2880 / 1620, note: '存量主力 L6/L7/L8/L9 双联屏单侧，骁龙 8155/8295P，推荐中档画质 DPR ≤ 1.5。' },
+        { id: 'li-split-23', short: '实车 2/3 分屏窗', sub: '1120×880 · 1.27:1', aspect: 1120 / 880, note: '理想车机右侧常见 2/3 分屏浏览器窗口，极易暴露顶栏按钮折行与字号过小问题！' },
+        { id: 'li-rear-214', short: '后排 21.4" 屏', sub: '3840×2160 · 16:9 · 60Hz', aspect: 16 / 9, note: '后排吸顶大屏，观看距离 > 1m，建议字号按钮进一步放大。' },
+        { id: 'li-one-162', short: 'ONE 16.2" 中控', sub: '2608×720 · 3.62:1 · 820A', aspect: 2608 / 720, note: '老款理想 ONE 超宽低高屏，骁龙 820A，必须降级低画质 DPR 1.0 并关闭阴影防卡顿。' },
+        { id: 'li-one-123', short: 'ONE 12.3" 副驾', sub: '1920×720 · 8:3 · 820A', aspect: 1920 / 720, note: '老款理想 ONE 副驾宽屏（2.67:1），需注意上下高度受限。' },
+        { id: 'mobile-p', short: '📱 手机竖屏', sub: '390×844 · 9:19.5', aspect: 390 / 844, note: 'iPhone 全面屏竖屏，检验手机扫码页或跨端游玩布局。' },
+        { id: 'mobile-l', short: '📱 手机横屏', sub: '844×390 · 19.5:9', aspect: 844 / 390, note: '手机横屏全屏模式，上下极薄，顶栏须高度紧凑。' }
+      ];
+
+      let activePresetId = 'native';
+      let simulateBars = false;
+      let showSafeGuide = false;
+      let measuredFps = 60;
+      let estimatedHz = 60;
+      let micMode = 'raw-breath';
+      let micActive = false;
+      let micStream = null;
+      let audioCtx = null;
+      let analyser = null;
+      let timeBuf = null;
+      let nonZeroFrames = 0;
+      let totalFrames = 0;
+      let micReport = { status: 'idle', mode: micMode, error: null, settings: null };
+
+      const hostShell = document.getElementById('hostShell');
+      const screenFrame = document.getElementById('screenFrame');
+      const simDrawer = document.getElementById('simDrawer');
+      const presetGrid = document.getElementById('presetGrid');
+      const presetNoteBox = document.getElementById('presetNoteBox');
+
+      // Tab navigation
+      document.querySelectorAll('[data-tab]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const target = btn.getAttribute('data-tab');
+          document.querySelectorAll('[data-tab]').forEach((b) => b.classList.toggle('active', b === btn));
+          document.querySelectorAll('.tab-pane').forEach((p) => p.classList.toggle('active', p.id === 'tab-' + target));
+        });
+      });
+
+      // Simulator Drawer
+      document.getElementById('toggleSimBtn').addEventListener('click', () => simDrawer.classList.toggle('open'));
+      document.getElementById('closeSimBtn').addEventListener('click', () => simDrawer.classList.remove('open'));
+
+      document.getElementById('toggleBarsBtn').addEventListener('click', (e) => {
+        simulateBars = !simulateBars;
+        screenFrame.classList.toggle('with-system-bars', simulateBars);
+        e.currentTarget.classList.toggle('active', simulateBars);
+        e.currentTarget.textContent = simulateBars
+          ? '✅ 已开启：顶部状态栏 (36px) + 底部 Dock (64px)'
+          : '模拟顶部状态栏 (36px) + 底部 Dock (64px)';
+      });
+
+      document.getElementById('toggleSafeGuideBtn').addEventListener('click', (e) => {
+        showSafeGuide = !showSafeGuide;
+        screenFrame.classList.toggle('show-safe-guide', showSafeGuide);
+        e.currentTarget.classList.toggle('active', showSafeGuide);
+        e.currentTarget.textContent = showSafeGuide
+          ? '✅ 已显示中央 16:9 核心安全区参考线'
+          : '显示中央 16:9 核心安全区参考线';
+      });
+
+      function renderPresets() {
+        presetGrid.innerHTML = '';
+        PRESETS.forEach((p) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'preset-chip' + (p.id === activePresetId ? ' active' : '');
+          btn.innerHTML = '<span class="main">' + p.short + '</span><span class="sub">' + p.sub + '</span>';
+          btn.addEventListener('click', () => {
+            activePresetId = p.id;
+            renderPresets();
+            applyFrameSize();
+          });
+          presetGrid.appendChild(btn);
+        });
+        const cur = PRESETS.find((x) => x.id === activePresetId) || PRESETS[0];
+        presetNoteBox.textContent = cur.note;
+      }
+
+      function classifyLayout(w, h) {
+        const aspect = w / Math.max(1, h);
+        if (aspect >= 2.4) return { code: '全景超宽 Hor+', aspect };
+        if (aspect >= 1.5) return { code: '标准宽屏 16:9', aspect };
+        return { code: '紧凑分屏 Vert+', aspect };
+      }
+
+      function applyFrameSize() {
+        const cur = PRESETS.find((x) => x.id === activePresetId) || PRESETS[0];
+        const rect = hostShell.getBoundingClientRect();
+        if (cur.aspect <= 0) {
+          screenFrame.classList.remove('simulated');
+          screenFrame.style.width = '100%';
+          screenFrame.style.height = '100%';
+        } else {
+          screenFrame.classList.add('simulated');
+          const maxW = Math.max(320, rect.width - 32);
+          const maxH = Math.max(220, rect.height - 32);
+          let fw = maxW;
+          let fh = maxH;
+          if (maxW / maxH >= cur.aspect) {
+            fh = maxH;
+            fw = Math.round(maxH * cur.aspect);
+          } else {
+            fw = maxW;
+            fh = Math.round(maxW / cur.aspect);
+          }
+          screenFrame.style.width = fw + 'px';
+          screenFrame.style.height = fh + 'px';
+        }
+        updateTelemetry();
+      }
+
+      // WebGL Probe
+      function probeWebGL() {
+        try {
+          const c = document.createElement('canvas');
+          const gl = c.getContext('webgl2') || c.getContext('webgl');
+          if (!gl) return { ok: false, version: '不支持 WebGL', renderer: '无可用 GPU 上下文' };
+          const isGl2 = typeof WebGL2RenderingContext !== 'undefined' && gl instanceof WebGL2RenderingContext;
+          const ext = gl.getExtension('WEBGL_debug_renderer_info');
+          const renderer = ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
+          return { ok: true, version: isGl2 ? 'WebGL 2.0 可用' : 'WebGL 1.0 可用', renderer: String(renderer || '未知 GPU') };
+        } catch (err) {
+          return { ok: false, version: 'WebGL 检测异常', renderer: String(err) };
+        }
+      }
+      const webglInfo = probeWebGL();
+
+      function updateTelemetry() {
+        const frameRect = screenFrame.getBoundingClientRect();
+        const w = Math.round(frameRect.width);
+        const h = Math.round(frameRect.height);
+        const { code, aspect } = classifyLayout(w, h);
+        const dpr = Number(window.devicePixelRatio || 1);
+        const physW = Math.round(window.screen.width * dpr);
+        const physH = Math.round(window.screen.height * dpr);
+
+        document.getElementById('liveSummaryPill').textContent =
+          w + '×' + h + ' (' + aspect.toFixed(2) + ':1) · ' + measuredFps + ' FPS';
+        document.getElementById('mViewport').textContent = w + ' × ' + h;
+        document.getElementById('mAspect').textContent =
+          '比例 ' + aspect.toFixed(2) + ':1 · ' + code + '（窗口 inner: ' + window.innerWidth + '×' + window.innerHeight + '）';
+        document.getElementById('mDpr').textContent = 'DPR ' + dpr.toFixed(2);
+        document.getElementById('mPhysical').textContent =
+          'screen: ' + window.screen.width + '×' + window.screen.height + '（估算物理 ' + physW + '×' + physH + '）';
+        document.getElementById('mFps').textContent = measuredFps + ' FPS / ~' + estimatedHz + 'Hz';
+        document.getElementById('mTierAdvice').textContent =
+          estimatedHz >= 90 ? '高刷座舱：建议 high 档且 DPR ≤ 2.0' : '60Hz 座舱：建议 medium/low 档防掉帧';
+        document.getElementById('mTouchMax').textContent = (navigator.maxTouchPoints || 0) + ' 指';
+        document.getElementById('mHttps').textContent =
+          window.isSecureContext ? '✅ HTTPS 安全上下文（支持麦克风/摄像头 API）' : '❌ 非 HTTPS：麦克风/摄像头 API 会被浏览器拦截';
+        document.getElementById('mWebglStatus').textContent = (webglInfo.ok ? '✅ ' : '❌ ') + webglInfo.version;
+        document.getElementById('mGpuRenderer').textContent = webglInfo.renderer;
+        document.getElementById('mUserAgent').textContent = navigator.userAgent;
+      }
+
+      // HMI Ruler tap feedback
+      document.querySelectorAll('[data-ruler-msg]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          document.getElementById('rulerTapFeedback').textContent = '✅ ' + btn.getAttribute('data-ruler-msg');
+        });
+      });
+
+      // Multi-Touch Pad
+      const touchPad = document.getElementById('touchPad');
+      const touchCountBadge = document.getElementById('touchCountBadge');
+      const activePointers = new Map();
+
+      function syncTouchOverlay() {
+        touchPad.querySelectorAll('.touch-dot').forEach((n) => n.remove());
+        let left = 0, right = 0;
+        const rect = touchPad.getBoundingClientRect();
+        let idx = 1;
+        activePointers.forEach((pt) => {
+          const x = pt.clientX - rect.left;
+          const y = pt.clientY - rect.top;
+          if (x < rect.width / 2) left++; else right++;
+          const dot = document.createElement('div');
+          dot.className = 'touch-dot';
+          dot.style.left = x + 'px';
+          dot.style.top = y + 'px';
+          if (x >= rect.width / 2) {
+            dot.style.borderColor = '#f472b6';
+            dot.style.background = 'rgba(244, 114, 182, 0.35)';
+          }
+          dot.textContent = 'P' + idx++;
+          touchPad.appendChild(dot);
+        });
+        touchCountBadge.textContent = '当前并发：' + activePointers.size + ' 指（左 ' + left + ' / 右 ' + right + '）';
+      }
+
+      touchPad.addEventListener('pointerdown', (e) => {
+        touchPad.setPointerCapture(e.pointerId);
+        activePointers.set(e.pointerId, { clientX: e.clientX, clientY: e.clientY });
+        syncTouchOverlay();
+      });
+      touchPad.addEventListener('pointermove', (e) => {
+        if (!activePointers.has(e.pointerId)) return;
+        activePointers.set(e.pointerId, { clientX: e.clientX, clientY: e.clientY });
+        syncTouchOverlay();
+      });
+      ['pointerup', 'pointercancel'].forEach((evt) => {
+        touchPad.addEventListener(evt, (e) => {
+          activePointers.delete(e.pointerId);
+          syncTouchOverlay();
+        });
+      });
+
+      // Mic Verifier
+      const micToggleBtn = document.getElementById('micToggleBtn');
+      const micRawBtn = document.getElementById('micRawBtn');
+      const micCleanBtn = document.getElementById('micCleanBtn');
+      const micDiagBadge = document.getElementById('micDiagBadge');
+      const micDetailLog = document.getElementById('micDetailLog');
+      const dbReadout = document.getElementById('dbReadout');
+      const dbFill = document.getElementById('dbFill');
+      const waveCanvas = document.getElementById('waveCanvas');
+
+      function stopMic() {
+        micActive = false;
+        if (micStream) {
+          micStream.getTracks().forEach((t) => t.stop());
+          micStream = null;
+        }
+        if (audioCtx) {
+          audioCtx.close().catch(() => {});
+          audioCtx = null;
+        }
+        analyser = null;
+        micToggleBtn.textContent = '开启麦克风测试';
+        micToggleBtn.classList.remove('danger');
+        micToggleBtn.classList.add('primary');
+      }
+
+      async function startMic() {
+        stopMic();
+        const startedAt = performance.now();
+        if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          micReport = { status: 'unsupported', mode: micMode, error: '当前页面非 HTTPS 或浏览器未暴露 getUserMedia', settings: null };
+          micDiagBadge.className = 'status-badge status-bad';
+          micDiagBadge.textContent = '❌ 不可用（非 HTTPS / 无 API）';
+          micDetailLog.textContent = micReport.error;
+          document.getElementById('mMicSummary').textContent = '❌ 不可用';
+          return;
+        }
+
+        try {
+          const Ctx = window.AudioContext || window.webkitAudioContext;
+          audioCtx = new Ctx();
+          if (audioCtx.state === 'suspended') {
+            audioCtx.resume().catch(() => {});
+          }
+          const raw = micMode === 'raw-breath';
+          micStream = await navigator.mediaDevices.getUserMedia({
+            audio: {
+              echoCancellation: !raw,
+              noiseSuppression: !raw,
+              autoGainControl: !raw
+            }
+          });
+          const track = micStream.getAudioTracks()[0];
+          const settings = track && track.getSettings ? track.getSettings() : {};
+          const source = audioCtx.createMediaStreamSource(micStream);
+          analyser = audioCtx.createAnalyser();
+          analyser.fftSize = 512;
+          const muteGain = audioCtx.createGain();
+          muteGain.gain.value = 0;
+          source.connect(analyser);
+          analyser.connect(muteGain);
+          muteGain.connect(audioCtx.destination);
+          timeBuf = new Float32Array(analyser.fftSize);
+          nonZeroFrames = 0;
+          totalFrames = 0;
+          micActive = true;
+          micReport = { status: 'active', mode: micMode, error: null, settings };
+          micToggleBtn.textContent = '停止麦克风';
+          micToggleBtn.classList.remove('primary');
+          micToggleBtn.classList.add('danger');
+          micDiagBadge.className = 'status-badge status-ok';
+          micDiagBadge.textContent = '✅ 已获取音轨（采样监测中）';
+          micDetailLog.textContent = '音轨标签: ' + (track ? track.label || '默认麦克风' : '未知') +
+            ' | 降噪(NS): ' + String(settings.noiseSuppression) +
+            ' | 回声消除(AEC): ' + String(settings.echoCancellation) +
+            ' | 自动增益(AGC): ' + String(settings.autoGainControl);
+          document.getElementById('mMicSummary').textContent = '✅ 已拿到音轨';
+        } catch (err) {
+          const elapsed = Math.round(performance.now() - startedAt);
+          const silentBlock = elapsed < 80;
+          const msg = (err && err.name ? err.name + ': ' : '') + (err && err.message ? err.message : String(err));
+          micReport = { status: 'blocked', mode: micMode, elapsedMs: elapsed, silentWebViewBlock: silentBlock, error: msg };
+          micDiagBadge.className = 'status-badge status-bad';
+          micDiagBadge.textContent = silentBlock ? '🚫 疑似车机 WebView 静默拦截 (' + elapsed + 'ms)' : '❌ 麦克风权限被拒';
+          micDetailLog.textContent = msg + (silentBlock
+            ? ' —— 建议改用「手机扫码变无线麦」纯静态方案，无需车机原生录音权限。'
+            : '');
+          document.getElementById('mMicSummary').textContent = '🚫 被拦截';
+          document.getElementById('mMicHint').textContent = '建议改用手机扫码无线麦方案';
+          stopMic();
+        }
+      }
+
+      micToggleBtn.addEventListener('click', () => {
+        if (micActive) stopMic(); else startMic();
+      });
+      micRawBtn.addEventListener('click', () => {
+        micMode = 'raw-breath';
+        micRawBtn.classList.add('active');
+        micCleanBtn.classList.remove('active');
+        if (micActive) startMic();
+      });
+      micCleanBtn.addEventListener('click', () => {
+        micMode = 'voice-clean';
+        micCleanBtn.classList.add('active');
+        micRawBtn.classList.remove('active');
+        if (micActive) startMic();
+      });
+
+      // Preview Embed Loader
+      const previewUrlInput = document.getElementById('previewUrlInput');
+      const previewIframe = document.getElementById('previewIframe');
+      document.getElementById('loadPreviewBtn').addEventListener('click', () => {
+        const url = previewUrlInput.value.trim();
+        if (url) previewIframe.src = url;
+      });
+      document.getElementById('clearPreviewBtn').addEventListener('click', () => {
+        previewIframe.removeAttribute('src');
+      });
+
+      // Copy JSON Diagnostic Report
+      document.getElementById('copyReportBtn').addEventListener('click', async (e) => {
+        const btn = e.currentTarget;
+        const rect = screenFrame.getBoundingClientRect();
+        const report = {
+          capturedAt: new Date().toISOString(),
+          presetId: activePresetId,
+          viewport: {
+            stageWidth: Math.round(rect.width),
+            stageHeight: Math.round(rect.height),
+            innerWidth: window.innerWidth,
+            innerHeight: window.innerHeight,
+            screenWidth: window.screen.width,
+            screenHeight: window.screen.height,
+            devicePixelRatio: window.devicePixelRatio,
+            measuredFps,
+            estimatedHz
+          },
+          capabilities: {
+            isSecureContext: window.isSecureContext,
+            maxTouchPoints: navigator.maxTouchPoints || 0,
+            webgl: webglInfo
+          },
+          mic: micReport,
+          userAgent: navigator.userAgent
+        };
+        try {
+          await navigator.clipboard.writeText(JSON.stringify(report, null, 2));
+          btn.textContent = '✅ 已复制诊断 JSON';
+        } catch {
+          btn.textContent = '⚠️ 剪贴板受限，请直接拍屏';
+        }
+        setTimeout(() => { btn.textContent = '📋 复制诊断 JSON'; }, 2400);
+      });
+
+      // rAF loop: FPS telemetry + live mic oscilloscope
+      let frames = 0;
+      let lastFpsAt = performance.now();
+
+      function drawWave(buf, active) {
+        const ctx = waveCanvas.getContext('2d');
+        if (!ctx) return;
+        const dpr = Math.min(2, window.devicePixelRatio || 1);
+        const w = waveCanvas.clientWidth || 320;
+        const h = waveCanvas.clientHeight || 120;
+        if (waveCanvas.width !== Math.round(w * dpr) || waveCanvas.height !== Math.round(h * dpr)) {
+          waveCanvas.width = Math.round(w * dpr);
+          waveCanvas.height = Math.round(h * dpr);
+        }
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.clearRect(0, 0, w, h);
+        ctx.strokeStyle = 'rgba(148,163,184,0.22)';
+        ctx.beginPath();
+        ctx.moveTo(0, h / 2);
+        ctx.lineTo(w, h / 2);
+        ctx.stroke();
+        if (!buf) return;
+        ctx.strokeStyle = active ? '#38bdf8' : 'rgba(148,163,184,0.45)';
+        ctx.lineWidth = active ? 2.6 : 1.5;
+        ctx.beginPath();
+        for (let i = 0; i < buf.length; i++) {
+          const x = (i / (buf.length - 1)) * w;
+          const y = h / 2 - buf[i] * (h * 0.44);
+          if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+      }
+
+      function tick(now) {
+        frames++;
+        if (now - lastFpsAt >= 500) {
+          measuredFps = Math.round((frames * 1000) / (now - lastFpsAt));
+          estimatedHz = measuredFps >= 105 ? 120 : measuredFps >= 75 ? 90 : 60;
+          frames = 0;
+          lastFpsAt = now;
+          updateTelemetry();
+        }
+        if (micActive && analyser && timeBuf) {
+          analyser.getFloatTimeDomainData(timeBuf);
+          let sumSq = 0;
+          let peak = 0;
+          for (let i = 0; i < timeBuf.length; i++) {
+            const v = timeBuf[i];
+            sumSq += v * v;
+            if (Math.abs(v) > peak) peak = Math.abs(v);
+          }
+          totalFrames++;
+          if (peak > 0.0005) nonZeroFrames++;
+          const rms = Math.sqrt(sumSq / timeBuf.length);
+          const dbfs = rms > 1e-6 ? 20 * Math.log10(rms) : -100;
+          const displayDb = Math.max(30, Math.min(110, 100 + dbfs));
+          dbReadout.textContent = displayDb.toFixed(1) + ' dB';
+          dbFill.style.width = Math.max(0, Math.min(100, ((displayDb - 30) / 80) * 100)) + '%';
+          drawWave(timeBuf, true);
+
+          if (totalFrames > 90 && nonZeroFrames === 0) {
+            micDiagBadge.className = 'status-badge status-bad';
+            micDiagBadge.textContent = '⚠️ 检测到全零静音流（系统未送入真实音频）';
+            document.getElementById('mMicSummary').textContent = '⚠️ 静音流';
+          } else if (nonZeroFrames > 5) {
+            micDiagBadge.className = 'status-badge status-ok';
+            micDiagBadge.textContent = '✅ 实时收到真实非零声波！';
+          }
+        } else {
+          drawWave(null, false);
+        }
+        requestAnimationFrame(tick);
+      }
+
+      const ro = new ResizeObserver(applyFrameSize);
+      ro.observe(hostShell);
+      window.addEventListener('resize', applyFrameSize);
+      renderPresets();
+      applyFrameSize();
+      requestAnimationFrame(tick);
+    })();
+  </script>
+</body>
+</html>

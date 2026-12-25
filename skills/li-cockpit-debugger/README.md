@@ -29,6 +29,9 @@ skills/li-cockpit-debugger/
 
 ## 快速使用
 
+### 方式零：免下载，直接在车机或电脑在线打开
+👉 **在线体验 / 实车测屏地址**：https://d-dai1984.github.io/LiGames/debug.html
+
 ### 方式一：命令行一键安装 Skill（支持主流 Agent 工具）
 ```bash
 npx skills add d-dai1984/LiGames
