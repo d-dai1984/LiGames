@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { PhoneMicController } from './apps/phone-mic/PhoneMicController';
 import { getCockpitApp } from './apps/registry';
 import { CockpitDevOverlay } from './components/CockpitDevOverlay';
+import { isDebugModeEnabled } from './config/debugMode';
 import { getScreenPreset } from './config/screenPresets';
 import {
   transientTouches,
@@ -36,6 +37,9 @@ function CockpitShell() {
 
   const activeApp = getCockpitApp(activeAppId);
   const ActiveAppComponent = activeApp.Component;
+  const debugMode = isDebugModeEnabled(
+    typeof window !== 'undefined' ? window.location.search : '',
+  );
 
   const [hostSize, setHostSize] = useState<BoxSize>(() => ({
     width: typeof window !== 'undefined' ? window.innerWidth : 1440,
@@ -124,6 +128,7 @@ function CockpitShell() {
         ]
           .filter(Boolean)
           .join(' ')}
+        data-debug-mode={debugMode ? 'true' : 'false'}
         style={{
           width: isSimulated ? `${frameWidth}px` : '100%',
           height: isSimulated ? `${frameHeight}px` : '100%',
@@ -155,7 +160,7 @@ function CockpitShell() {
           </>
         )}
 
-        <CockpitDevOverlay />
+        {debugMode && <CockpitDevOverlay />}
       </div>
     </main>
   );

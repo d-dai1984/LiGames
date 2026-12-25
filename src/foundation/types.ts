@@ -2,6 +2,42 @@ import type { ComponentType } from 'react';
 
 export type CockpitAppKind = 'tool' | 'game';
 
+export type MiniGameCategoryId =
+  | 'all'
+  | 'sensory'
+  | 'arcade'
+  | 'visual'
+  | 'party';
+
+export type MiniGameAccentTone = 'sky' | 'orange' | 'yellow' | 'green' | 'blue';
+
+export type ExternalGameLaunchMode = 'iframe' | 'new-tab';
+
+export interface MiniGameExternalConfig {
+  url: string;
+  launchMode: ExternalGameLaunchMode;
+}
+
+export interface MiniGameCollectionMeta {
+  tagline: string;
+  summary: string;
+  categories: readonly Exclude<MiniGameCategoryId, 'all'>[];
+  highlights: readonly string[];
+  playersLabel: string;
+  controlLabel: string;
+  ctaLabel: string;
+  coverId:
+    | 'decibel-zoo'
+    | 'angry-lizi'
+    | 'gesture-christmas-tree'
+    | 'galaxy-particles'
+    | 'midnight-billiards'
+    | 'skywhale'
+    | (string & {});
+  accentTone: MiniGameAccentTone;
+  external?: MiniGameExternalConfig;
+}
+
 export type CockpitAppId =
   | 'mic-verifier'
   | 'hardware-stage'
@@ -18,5 +54,11 @@ export interface CockpitAppManifest {
    * (ideal for 3D games). When false, standard scrollable touch UI works natively.
    */
   usesStageMultiTouch: boolean;
+  collectionMeta?: MiniGameCollectionMeta;
   Component: ComponentType;
+}
+
+export interface PlayableMiniGameManifest extends CockpitAppManifest {
+  kind: 'game';
+  collectionMeta: MiniGameCollectionMeta;
 }

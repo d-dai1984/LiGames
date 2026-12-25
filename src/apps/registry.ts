@@ -1,16 +1,35 @@
-import type { CockpitAppId, CockpitAppManifest } from '../foundation/types';
+import type {
+  CockpitAppId,
+  CockpitAppManifest,
+  MiniGameCategoryId,
+  PlayableMiniGameManifest,
+} from '../foundation/types';
 import { DecibelZooApp } from './decibel-zoo/DecibelZooApp';
+import { ExternalGameStage } from './external-game/ExternalGameStage';
 import { GameHubApp } from './game-hub/GameHubApp';
 import { HardwareStageApp } from './hardware-stage/HardwareStageApp';
 import { MicVerifierApp } from './mic-verifier/MicVerifierApp';
 
+export interface MiniGameCategoryOption {
+  id: MiniGameCategoryId;
+  label: string;
+}
+
+export const MINI_GAME_CATEGORIES: readonly MiniGameCategoryOption[] = [
+  { id: 'all', label: '全部小游戏' },
+  { id: 'sensory', label: '声控与手势' },
+  { id: 'arcade', label: '休闲闯关' },
+  { id: 'visual', label: '奇幻与节日' },
+  { id: 'party', label: '多人同乐' },
+] as const;
+
 export const COCKPIT_APPS: readonly CockpitAppManifest[] = [
   {
     id: 'game-hub',
-    title: '理想座舱卡通游戏大厅',
-    shortTitle: '🏠 卡通大厅',
+    title: '小游戏游乐场',
+    shortTitle: '🏠 游戏大厅',
     kind: 'game',
-    description: '轻松解压的车载卡通小游戏大厅，支持 16:9 / 29" 6K 全景 / 理想 ONE 多屏自适应',
+    description: '轻松解压的互动小游戏集合页，随时开玩',
     usesStageMultiTouch: false,
     Component: GameHubApp,
   },
@@ -19,9 +38,146 @@ export const COCKPIT_APPS: readonly CockpitAppManifest[] = [
     title: '分贝疯狂动物园',
     shortTitle: '🦒 分贝动物园',
     kind: 'game',
-    description: '对着手机大吼或拖拽动物部位，把长颈鹿、兔子、大象、猴子吼上天解压！',
+    description: '对着麦克风大喊或戳戳动物部位，把土拨鼠和长颈鹿吼出爆笑表情！',
     usesStageMultiTouch: false,
+    collectionMeta: {
+      tagline: '对着麦克风放声大喊，看动物们上演爆笑表情包',
+      summary:
+        '吼声越大动物越疯狂，声音太小还会被它们得意挑衅；支持多指戳戳捏捏解锁 8 个隐藏彩蛋。',
+      categories: ['sensory', 'party'],
+      highlights: ['本机开麦即玩', '手机扫码连麦', '8 个隐藏彩蛋'],
+      playersLabel: '1–4 人同乐',
+      controlLabel: '声控 + 触屏',
+      ctaLabel: '开始游戏',
+      coverId: 'decibel-zoo',
+      accentTone: 'sky',
+    },
     Component: DecibelZooApp,
+  },
+  {
+    id: 'angry-lizi',
+    title: '愤怒的理子',
+    shortTitle: '🏹 愤怒的理子',
+    kind: 'game',
+    description: '拉动弹弓发射棕帽理子，砸碎五十座堡垒解救伙伴',
+    usesStageMultiTouch: false,
+    collectionMeta: {
+      tagline: '拉弓弹射棕帽理子，砸碎堡垒解救五位伙伴',
+      summary:
+        '经典物理弹射闯关玩法，瞄准抛物线击碎木石堡垒与牢笼，穿越十个主题世界挑战五十座关卡。',
+      categories: ['arcade'],
+      highlights: ['十境五十关', '物理弹射拆堡垒', '独立页面畅玩'],
+      playersLabel: '单人闯关',
+      controlLabel: '触屏拉弓弹射',
+      ctaLabel: '新窗口打开 ↗',
+      coverId: 'angry-lizi',
+      accentTone: 'orange',
+      external: {
+        url: 'https://lizi.sparkstation.cn',
+        launchMode: 'new-tab',
+      },
+    },
+    Component: ExternalGameStage,
+  },
+  {
+    id: 'gesture-christmas-tree',
+    title: '手势圣诞树',
+    shortTitle: '🎄 手势圣诞树',
+    kind: 'game',
+    description: '隔空手势操控 3D 圣诞树与礼盒，还能把喜欢的照片挂上树',
+    usesStageMultiTouch: false,
+    collectionMeta: {
+      tagline: '隔空手势点亮圣诞树，把照片与礼物挂上枝头',
+      summary:
+        '对着摄像头张手散开圣诞树、比耶拆礼盒、比心点亮爱心，还支持手机扫码把照片挂上树。',
+      categories: ['sensory', 'visual', 'party'],
+      highlights: ['摄像头手势识别', '扫码挂照片上树', '独立页面畅玩'],
+      playersLabel: '1–2 人同乐',
+      controlLabel: '手势 + 触屏',
+      ctaLabel: '新窗口打开 ↗',
+      coverId: 'gesture-christmas-tree',
+      accentTone: 'green',
+      external: {
+        url: 'https://jys-ai.cn/christmas',
+        launchMode: 'new-tab',
+      },
+    },
+    Component: ExternalGameStage,
+  },
+  {
+    id: 'galaxy-particles',
+    title: '星河粒子',
+    shortTitle: '✨ 星河粒子',
+    kind: 'game',
+    description: '3D 星河粒子圣诞树与星云散开交互，绽放绚丽烟花秀',
+    usesStageMultiTouch: false,
+    collectionMeta: {
+      tagline: '璀璨星云粒子幻化圣诞树，绽放指尖烟花秀',
+      summary:
+        '在 3D 星河粒子圣诞树与星云散开形态间自由切换，支持粒子烟花秀、多主题配色、祝福语定制与手势互动。',
+      categories: ['sensory', 'visual'],
+      highlights: ['3D 星云粒子', '粒子烟花秀', '多主题与手势'],
+      playersLabel: '单人 / 观赏互动',
+      controlLabel: '触屏 + 手势',
+      ctaLabel: '开始游戏',
+      coverId: 'galaxy-particles',
+      accentTone: 'blue',
+      external: {
+        url: 'https://zwxll.github.io/galaxy-christmas-tree',
+        launchMode: 'iframe',
+      },
+    },
+    Component: ExternalGameStage,
+  },
+  {
+    id: 'midnight-billiards',
+    title: '台球',
+    shortTitle: '🎱 台球',
+    kind: 'game',
+    description: '经典黑八与斯诺克桌球对战，拉杆瞄准体验丝滑击球手感',
+    usesStageMultiTouch: false,
+    collectionMeta: {
+      tagline: '沉浸式经典黑八与斯诺克，拉杆瞄准一杆清台',
+      summary:
+        '顺滑的俯视桌球物理碰撞手感，涵盖经典黑八与斯诺克规则，滑动瞄准蓄力出杆，随时来一局桌球对决。',
+      categories: ['arcade', 'party'],
+      highlights: ['黑八 + 斯诺克', '触屏拉杆瞄准', '1–2 人同屏对局'],
+      playersLabel: '1–2 人同屏',
+      controlLabel: '触屏拖拽击球',
+      ctaLabel: '开始游戏',
+      coverId: 'midnight-billiards',
+      accentTone: 'yellow',
+      external: {
+        url: 'https://dafeilaoshi666.github.io/midnight-billiards/',
+        launchMode: 'iframe',
+      },
+    },
+    Component: ExternalGameStage,
+  },
+  {
+    id: 'skywhale',
+    title: '云端鲸落',
+    shortTitle: '🐋 云端鲸落',
+    kind: 'game',
+    description: '化身赤狐在巨鲸背上奔跑跳跃，穿越极光与雷暴云海',
+    usesStageMultiTouch: false,
+    collectionMeta: {
+      tagline: '化身赤狐在巨鲸背上奔跑，穿越极光与雷暴云海',
+      summary:
+        '全景 3D 奇幻跑酷体验，伴随空灵鲸鸣在翻涌云海与极光闪电间跳跃闪避，向破晓天际飞跃。',
+      categories: ['arcade', 'visual'],
+      highlights: ['全景 3D 跑酷', '极光雷暴云海', '触屏 / 键盘操控'],
+      playersLabel: '单人闯关',
+      controlLabel: '触屏 / 键盘',
+      ctaLabel: '开始游戏',
+      coverId: 'skywhale',
+      accentTone: 'orange',
+      external: {
+        url: 'https://dafeilaoshi666.github.io/skywhale/',
+        launchMode: 'iframe',
+      },
+    },
+    Component: ExternalGameStage,
   },
   {
     id: 'mic-verifier',
@@ -45,4 +201,25 @@ export const COCKPIT_APPS: readonly CockpitAppManifest[] = [
 
 export function getCockpitApp(id: CockpitAppId): CockpitAppManifest {
   return COCKPIT_APPS.find((app) => app.id === id) ?? COCKPIT_APPS[0];
+}
+
+export function getPlayableMiniGames(): PlayableMiniGameManifest[] {
+  return COCKPIT_APPS.filter(
+    (app): app is PlayableMiniGameManifest =>
+      app.kind === 'game' &&
+      app.id !== 'game-hub' &&
+      app.collectionMeta !== undefined,
+  );
+}
+
+export function filterMiniGamesByCategory(
+  games: readonly PlayableMiniGameManifest[],
+  categoryId: MiniGameCategoryId,
+): PlayableMiniGameManifest[] {
+  if (categoryId === 'all') {
+    return [...games];
+  }
+  return games.filter((game) =>
+    game.collectionMeta.categories.includes(categoryId),
+  );
 }
