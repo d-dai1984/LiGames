@@ -5,12 +5,14 @@ import type {
   PlayableMiniGameManifest,
 } from '../../foundation/types';
 import { useCockpitStore } from '../../store/useCockpitStore';
+import { GAME_SUBMISSION_CONFIG } from '../../config/gameSubmission';
 import {
   filterMiniGamesByCategory,
   getPlayableMiniGames,
   MINI_GAME_CATEGORIES,
 } from '../registry';
 import { AboutCreatorModal } from './AboutCreatorModal';
+import { SubmitGameModal } from './SubmitGameModal';
 
 /* ==========================================================================
    Glossy 3D-Shaded Mini Category Icons
@@ -174,7 +176,15 @@ export function GameHubApp() {
   const [selectedCategory, setSelectedCategory] =
     useState<MiniGameCategoryId>('all');
   const [aboutOpen, setAboutOpen] = useState(false);
+  const [submitOpen, setSubmitOpen] = useState(false);
+  const [quickGameUrl, setQuickGameUrl] = useState('');
+  const [modalInitialUrl, setModalInitialUrl] = useState('');
   const shelfRef = useRef<HTMLDivElement>(null);
+
+  const openSubmitModal = (prefillUrl = '') => {
+    setModalInitialUrl(prefillUrl.trim());
+    setSubmitOpen(true);
+  };
 
   const allGames = useMemo<PlayableMiniGameManifest[]>(
     () => getPlayableMiniGames(),
@@ -524,12 +534,86 @@ export function GameHubApp() {
                 </button>
               </div>
             </section>
+
+            {/* 5. Bottom "登记我的小游戏" Public Submission Section */}
+            <section
+              className="arcade-submit-banner"
+              aria-label={GAME_SUBMISSION_CONFIG.title}
+            >
+              <div className="arcade-submit-info">
+                <div className="arcade-submit-icon" aria-hidden="true">
+                  <svg viewBox="0 0 28 28" width="24" height="24">
+                    <rect
+                      x="3"
+                      y="7.5"
+                      width="22"
+                      height="13.5"
+                      rx="6.75"
+                      fill="#FFFFFF"
+                      fillOpacity="0.96"
+                    />
+                    <path
+                      d="M10 11.5V17M7.25 14.25H12.75"
+                      stroke="#1870EB"
+                      strokeWidth="2.2"
+                      strokeLinecap="round"
+                    />
+                    <circle cx="18.2" cy="12.7" r="1.45" fill="#2183F6" />
+                    <circle cx="20.7" cy="15.4" r="1.45" fill="#FF8A00" />
+                  </svg>
+                </div>
+
+                <div className="arcade-submit-copy">
+                  <div className="arcade-submit-title-row">
+                    <h2 className="arcade-submit-title">
+                      {GAME_SUBMISSION_CONFIG.title}
+                    </h2>
+                    <span className="arcade-submit-badge">
+                      {GAME_SUBMISSION_CONFIG.badge}
+                    </span>
+                  </div>
+                  <p className="arcade-submit-desc">
+                    {GAME_SUBMISSION_CONFIG.subtitle}
+                  </p>
+                </div>
+              </div>
+
+              <form
+                className="arcade-submit-quickform"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  openSubmitModal(quickGameUrl);
+                }}
+              >
+                <input
+                  type="text"
+                  inputMode="url"
+                  className="arcade-submit-quickinput"
+                  value={quickGameUrl}
+                  onChange={(event) => setQuickGameUrl(event.target.value)}
+                  placeholder="粘贴你的小游戏链接 https://..."
+                  aria-label="小游戏链接快速输入"
+                />
+                <button
+                  type="submit"
+                  className="arcade-btn arcade-btn-primary arcade-submit-cta"
+                >
+                  {GAME_SUBMISSION_CONFIG.ctaLabel}
+                </button>
+              </form>
+            </section>
           </div>
         </div>
 
         <AboutCreatorModal
           open={aboutOpen}
           onClose={() => setAboutOpen(false)}
+        />
+        <SubmitGameModal
+          open={submitOpen}
+          initialUrl={modalInitialUrl}
+          onClose={() => setSubmitOpen(false)}
+          onSubmitted={() => setQuickGameUrl('')}
         />
       </div>
     </div>
