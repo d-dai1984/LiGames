@@ -20,6 +20,7 @@ import { MultiPlayerVoiceRouter } from './voiceChargeRouter';
 export interface VoiceJumpCoordinatorOptions {
   seed?: number;
   storage?: Storage;
+  startPaused?: boolean;
 }
 
 export class VoiceJumpSessionCoordinator {
@@ -29,11 +30,27 @@ export class VoiceJumpSessionCoordinator {
   private readonly livePhoneIds = new Set<string>();
   private savedEntryIdByActor = new Map<string, string>();
   private roundSaved = false;
+  private started: boolean;
 
   constructor(options: VoiceJumpCoordinatorOptions = {}) {
     this.engine = new ParkourRaceEngine(options.seed);
     this.voiceRouter = new MultiPlayerVoiceRouter();
     this.storage = options.storage;
+    this.started = !options.startPaused;
+  }
+
+  isStarted(): boolean {
+    return this.started;
+  }
+
+  startGame(): void {
+    this.started = true;
+    this.voiceRouter.resetAll();
+  }
+
+  returnToCover(): void {
+    this.started = false;
+    this.resetRound();
   }
 
   private syncMultiPhoneAntiCrosstalk(): void {
@@ -78,7 +95,11 @@ export class VoiceJumpSessionCoordinator {
     });
     this.syncMultiPhoneAntiCrosstalk();
 
-    if (pkt.action === 'restart' && this.engine.canAcceptRemoteRestart()) {
+    if (
+      pkt.action === 'restart' &&
+      this.started &&
+      this.engine.canAcceptRemoteRestart()
+    ) {
       this.resetRound();
       return true;
     }
@@ -89,10 +110,17 @@ export class VoiceJumpSessionCoordinator {
     this.livePhoneIds.add(pkt.phoneId);
     this.engine.ensurePhonePlayer(pkt.phoneId);
     this.syncMultiPhoneAntiCrosstalk();
+    if (!this.started) {
+      return;
+    }
     this.voiceRouter.feedDb(pkt.phoneId, pkt.db);
   }
 
   setLocalManualHold(holding: boolean): void {
+    if (!this.started) {
+      this.voiceRouter.setManualHold('LOCAL', false);
+      return;
+    }
     this.voiceRouter.setManualHold('LOCAL', holding);
   }
 
@@ -133,6 +161,9 @@ export class VoiceJumpSessionCoordinator {
   }
 
   step(dt: number, localMicDb: number): ParkourEngineEvent[] {
+    if (!this.started) {
+      return [];
+    }
     this.voiceRouter.feedDb('LOCAL', localMicDb);
 
     // Gate out voice charging whenever a runner is airborne, settling, rescuing, dead, or gameover

@@ -4568,3 +4568,356 @@
     font-size: 15px;
   }
 }
+
+/* ==========================================================================
+   7. Voice Jump Parkour Illustrated Cover / Start Screen (点击开始后再开玩)
+   ========================================================================== */
+
+.vj-cover-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  container-type: size;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 16px 20px 22px;
+  overflow: hidden;
+  font-family: var(--toon-font);
+  color: var(--toon-brown);
+  background: linear-gradient(180deg, #3ccbe0 0%, #6be0ee 54%, #9ad72e 100%);
+}
+
+.cockpit-screen-frame.with-system-bars .vj-cover-overlay {
+  padding-top: calc(36px + 12px);
+  padding-bottom: calc(64px + 14px);
+}
+
+.vj-cover-bg-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 62%;
+  z-index: 0;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.vj-cover-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background:
+    radial-gradient(
+      ellipse 72% 62% at 50% 42%,
+      rgba(12, 82, 118, 0.28) 0%,
+      rgba(12, 82, 118, 0.08) 60%,
+      rgba(14, 52, 74, 0.32) 100%
+    ),
+    linear-gradient(
+      180deg,
+      rgba(16, 88, 128, 0.28) 0%,
+      rgba(16, 88, 128, 0.04) 36%,
+      rgba(20, 56, 22, 0.14) 74%,
+      rgba(20, 48, 18, 0.42) 100%
+    );
+}
+
+.vj-cover-top {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.vj-cover-top-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.vj-cover-center {
+  position: relative;
+  z-index: 2;
+  flex: 1;
+  min-height: 0;
+  margin: 0 auto;
+  width: min(760px, 100%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 0 2px;
+  gap: 10px;
+  text-align: center;
+}
+
+.vj-cover-title-block {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.vj-cover-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 18px;
+  border-radius: 999px;
+  background: rgba(251, 248, 238, 0.96);
+  border: 3px solid var(--toon-white);
+  box-shadow:
+    0 5px 0 rgba(58, 35, 19, 0.22),
+    0 10px 22px rgba(15, 42, 68, 0.2);
+  font-size: 14px;
+  font-weight: 900;
+  color: var(--toon-brown);
+  letter-spacing: 0.02em;
+}
+
+.vj-cover-logo-wrap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+}
+
+.vj-cover-wave-icon {
+  filter: drop-shadow(0 5px 0 rgba(58, 35, 19, 0.45));
+  flex-shrink: 0;
+}
+
+.vj-cover-logo {
+  position: relative;
+  margin: 0;
+  font-size: clamp(44px, 7.2vw, 78px);
+  font-weight: 900;
+  line-height: 1.04;
+  letter-spacing: 0.04em;
+  color: #fff6cf;
+  -webkit-text-stroke: 4px #3a2313;
+  paint-order: stroke fill;
+  text-shadow:
+    0 7px 0 #3a2313,
+    0 14px 28px rgba(19, 44, 68, 0.42);
+}
+
+.vj-cover-chips {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.vj-cover-chip {
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.92);
+  border: 2.5px solid #ffffff;
+  box-shadow: 0 4px 0 rgba(58, 35, 19, 0.16);
+  font-size: 13.5px;
+  font-weight: 900;
+  color: var(--toon-brown);
+}
+
+.vj-cover-dock {
+  width: min(640px, 100%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  padding: 18px 20px 16px;
+  border-radius: 30px;
+  background: rgba(251, 248, 238, 0.92);
+  border: 4px solid #ffffff;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow:
+    0 8px 0 rgba(58, 35, 19, 0.18),
+    0 20px 44px rgba(16, 48, 72, 0.28);
+}
+
+.vj-cover-animal-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.vj-cover-lobby-roster {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.vj-cover-roster-label {
+  font-size: 13.5px;
+  font-weight: 900;
+  color: #2f7d1d;
+}
+
+.vj-cover-roster-pill {
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: #ffffff;
+  border: 3px solid var(--toon-orange);
+  font-size: 13px;
+  font-weight: 900;
+  color: var(--toon-brown);
+}
+
+.vj-cover-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  width: 100%;
+}
+
+.vj-cover-start-btn {
+  min-height: 68px;
+  min-width: 260px;
+  padding: 0 34px;
+  border-radius: 999px;
+  border: 4px solid #ffffff;
+  background: linear-gradient(180deg, #ff9b30 0%, #ff5a1f 100%);
+  color: #ffffff;
+  font-family: var(--toon-font);
+  font-size: 22px;
+  font-weight: 900;
+  letter-spacing: 0.03em;
+  box-shadow:
+    0 8px 0 #c93d0e,
+    0 16px 32px rgba(217, 78, 31, 0.44);
+  cursor: pointer;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  transition:
+    transform 80ms ease,
+    box-shadow 80ms ease;
+}
+
+.vj-cover-start-btn:active {
+  transform: translateY(4px) scale(0.98);
+  box-shadow:
+    0 4px 0 #c93d0e,
+    0 8px 18px rgba(217, 78, 31, 0.34);
+}
+
+.vj-cover-mic-btn {
+  min-height: 64px;
+  padding: 0 22px;
+  font-size: 16px;
+}
+
+.vj-cover-hint {
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 800;
+  color: var(--toon-brown-muted);
+  line-height: 1.4;
+}
+
+.vj-cover-hint.is-warn {
+  color: #d94e1f;
+}
+
+/* Short ultra-wide 32:9 / Li ONE panoramic screens */
+@container (max-height: 540px) {
+  .vj-cover-overlay {
+    padding: 8px 16px 10px;
+  }
+
+  .vj-cover-center {
+    gap: 8px;
+  }
+
+  .vj-cover-badge {
+    padding: 4px 12px;
+    font-size: 12px;
+  }
+
+  .vj-cover-logo {
+    font-size: clamp(32px, 6.4cqh, 48px);
+    -webkit-text-stroke: 3px #3a2313;
+  }
+
+  .vj-cover-wave-icon {
+    width: 28px;
+    height: 28px;
+  }
+
+  .vj-cover-chips {
+    display: none;
+  }
+
+  .vj-cover-dock {
+    padding: 10px 16px;
+    gap: 8px;
+    border-radius: 22px;
+  }
+
+  .vj-cover-start-btn {
+    min-height: 56px;
+    min-width: 220px;
+    font-size: 18px;
+  }
+
+  .vj-cover-mic-btn {
+    min-height: 56px;
+    font-size: 14.5px;
+  }
+
+  .vj-cover-hint {
+    display: none;
+  }
+}
+
+/* Mobile Portrait (390x844 iPhone & compact split screens) */
+@container (max-width: 720px) {
+  .vj-cover-overlay {
+    padding: max(12px, env(safe-area-inset-top)) 12px
+      max(16px, env(safe-area-inset-bottom));
+  }
+
+  .vj-cover-logo {
+    font-size: clamp(38px, 11vw, 54px);
+    -webkit-text-stroke: 3px #3a2313;
+  }
+
+  .vj-cover-wave-icon {
+    width: 26px;
+    height: 26px;
+  }
+
+  .vj-cover-dock {
+    padding: 14px 14px 12px;
+    gap: 10px;
+    border-radius: 24px;
+  }
+
+  .vj-cover-actions {
+    flex-direction: column;
+  }
+
+  .vj-cover-start-btn,
+  .vj-cover-mic-btn {
+    width: 100%;
+    min-width: 0;
+  }
+}

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import QRCode from 'qrcode';
+import { FullscreenToggleIcon } from '../../components/FullscreenToggleIcon';
 import {
   buildPhoneJoinUrl,
   CarMicReceiver,
@@ -11,6 +12,7 @@ import {
   type CarPlayerStanding,
   type CarReceiverSnapshot,
 } from '../../foundation';
+import { useFullscreenMode } from '../../utils/fullscreen';
 import { ANIMAL_LIST } from '../decibel-zoo/types';
 import {
   MarimbaVoiceSynth,
@@ -30,6 +32,7 @@ import {
   COMBO_TIER_LABELS,
   type JumperAnimalId,
 } from './types';
+import { VoiceJumpCoverScreen } from './VoiceJumpCoverScreen';
 
 interface VoiceJumpHudState {
   phase: 'playing' | 'gameover';
@@ -58,7 +61,9 @@ export function VoiceJumpApp() {
   const micMode = useCockpitStore((s) => s.micMode);
   const micError = useCockpitStore((s) => s.micError);
   const setMicStatus = useCockpitStore((s) => s.setMicStatus);
+  const { isFullscreen, toggleFullscreen } = useFullscreenMode();
 
+  const [hasStarted, setHasStarted] = useState<boolean>(false);
   const [roomId, setRoomId] = useState<string>(() => getOrCreateRoomId());
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
   const [qrModalOpen, setQrModalOpen] = useState<boolean>(false);
@@ -85,7 +90,7 @@ export function VoiceJumpApp() {
   });
 
   const coordinatorRef = useRef<VoiceJumpSessionCoordinator>(
-    new VoiceJumpSessionCoordinator(),
+    new VoiceJumpSessionCoordinator({ startPaused: true }),
   );
   const snapshotRef = useRef<ParkourFrameSnapshot>(
     coordinatorRef.current.getSnapshot(),
@@ -193,10 +198,16 @@ export function VoiceJumpApp() {
     };
   }, [roomId]);
 
-  // Keyboard Spacebar shortcut for smooth desktop/cockpit testing
+  // Keyboard Spacebar shortcut for smooth desktop/cockpit testing (active only after clicking Start)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.code === 'Space' && !e.repeat && !qrModalOpen && !boardModalOpen) {
+      if (
+        e.code === 'Space' &&
+        !e.repeat &&
+        hasStarted &&
+        !qrModalOpen &&
+        !boardModalOpen
+      ) {
         e.preventDefault();
         coordinatorRef.current.setLocalManualHold(true);
         setIsHoldingManual(true);
@@ -215,7 +226,7 @@ export function VoiceJumpApp() {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
     };
-  }, [qrModalOpen, boardModalOpen]);
+  }, [hasStarted, qrModalOpen, boardModalOpen]);
 
   // 60Hz/90Hz frame loop driving audio sampling, physics, synth & throttled 15Hz HUD
   useEffect(() => {
@@ -422,6 +433,30 @@ export function VoiceJumpApp() {
     }
   };
 
+  const handleStartGame = useCallback(() => {
+    microphoneEngine.resumeIfNeeded();
+    coordinatorRef.current.startGame();
+    snapshotRef.current = coordinatorRef.current.getSnapshot();
+    setHasStarted(true);
+    setRenderRevision((v) => v + 1);
+    synthRef.current?.playLanding(true, 1);
+    receiverRef.current?.broadcastRoomState(
+      coordinatorRef.current.buildRoomStatePayload(connectedPhonesRef.current),
+    );
+  }, []);
+
+  const handleReturnToCover = useCallback(() => {
+    setIsHoldingManual(false);
+    coordinatorRef.current.setLocalManualHold(false);
+    coordinatorRef.current.returnToCover();
+    snapshotRef.current = coordinatorRef.current.getSnapshot();
+    setHasStarted(false);
+    setRenderRevision((v) => v + 1);
+    receiverRef.current?.broadcastRoomState(
+      coordinatorRef.current.buildRoomStatePayload(connectedPhonesRef.current),
+    );
+  }, []);
+
   const handleRestartRound = () => {
     setIsHoldingManual(false);
     coordinatorRef.current.setLocalManualHold(false);
@@ -481,15 +516,39 @@ export function VoiceJumpApp() {
         onStageTap={handleStageTap}
       />
 
+      {/* Pre-Game Illustrated Cover Screen (click Start to play) */}
+      {!hasStarted && (
+        <VoiceJumpCoverScreen
+          localAnimal={localAnimal}
+          localRunnerInRound={localRunnerInRound}
+          standings={hud.standings}
+          phoneCount={phoneCount}
+          leaderboardCount={leaderboard.length}
+          micStatus={micStatus}
+          micError={micError}
+          isFullscreen={isFullscreen}
+          onStartGame={handleStartGame}
+          onSelectLocalAnimal={handleSelectLocalAnimal}
+          onToggleLocalMic={() => void handleToggleLocalMic()}
+          onOpenQrModal={() => setQrModalOpen(true)}
+          onOpenLeaderboard={() => {
+            setLeaderboard(loadLeaderboard());
+            setBoardModalOpen(true);
+          }}
+          onToggleFullscreen={() => void toggleFullscreen()}
+          onBackToHub={() => setActiveAppId('game-hub')}
+        />
+      )}
+
       {/* Comic Speech Reaction Bubble */}
-      {hud.comicBanner && hud.phase === 'playing' && (
+      {hasStarted && hud.comicBanner && hud.phase === 'playing' && (
         <div className="vj-comic-toast" role="status" aria-live="polite">
           {hud.comicBanner}
         </div>
       )}
 
       {/* Left-Edge 10m Storm-Cloud Chase Banner for Trailing Runners */}
-      {hud.stragglerBanner && hud.phase === 'playing' && (
+      {hasStarted && hud.stragglerBanner && hud.phase === 'playing' && (
         <div className="vj-storm-pill" role="alert">
           <span>⬅️ {hud.stragglerBanner.nickname}</span>
           <span>落后 {hud.stragglerBanner.lagM.toFixed(1)}m</span>
@@ -503,6 +562,7 @@ export function VoiceJumpApp() {
       )}
 
       {/* Automotive-Safe Bright Flat-Cartoon HUD Overlay */}
+      {hasStarted && (
       <div className="vj-hud-layer" aria-label="声浪跳跳乐游戏界面">
         {/* Top Row: Back + Distance/Charge | 1-4 Player Race Strip | QR + Leaderboard + Co-Play */}
         <div className="vj-hud-top">
@@ -513,6 +573,22 @@ export function VoiceJumpApp() {
               onClick={() => setActiveAppId('game-hub')}
             >
               ← 大厅
+            </button>
+
+            <button
+              type="button"
+              className="zoo-pill zoo-pill-cream"
+              onClick={handleReturnToCover}
+            >
+              🎨 封面
+            </button>
+
+            <button
+              type="button"
+              className={`zoo-pill ${micStatus === 'active' ? 'zoo-pill-green' : 'zoo-pill-cream'}`}
+              onClick={() => void handleToggleLocalMic()}
+            >
+              {micStatus === 'active' ? '🟢 麦已开' : '🎙️ 开麦'}
             </button>
 
             <div className={`vj-meter-pill ${hud.isAnyCharging ? 'is-charging' : ''}`}>
@@ -607,6 +683,17 @@ export function VoiceJumpApp() {
                 🔄 重开
               </button>
             )}
+
+            <button
+              type="button"
+              className="zoo-pill zoo-pill-cream"
+              onClick={() => void toggleFullscreen()}
+              aria-pressed={isFullscreen}
+              aria-label={isFullscreen ? '退出全屏' : '全屏游玩'}
+            >
+              <FullscreenToggleIcon active={isFullscreen} />
+              <span>{isFullscreen ? '退出' : '全屏'}</span>
+            </button>
           </div>
         </div>
 
@@ -654,9 +741,10 @@ export function VoiceJumpApp() {
           )}
         </div>
       </div>
+      )}
 
       {/* Game Over Podium & Local Cached Distance Leaderboard Modal */}
-      {hud.phase === 'gameover' && (
+      {hasStarted && hud.phase === 'gameover' && (
         <div
           className="vj-modal-backdrop"
           role="dialog"
