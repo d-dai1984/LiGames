@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { FullscreenToggleIcon } from '../../components/FullscreenToggleIcon';
 import { useCockpitStore } from '../../store/useCockpitStore';
+import { useGameCatalogStore } from '../../store/useGameCatalogStore';
 import { useFullscreenMode } from '../../utils/fullscreen';
 import { getCockpitApp } from '../registry';
 
@@ -9,7 +10,8 @@ export function ExternalGameStage() {
   const setActiveAppId = useCockpitStore((s) => s.setActiveAppId);
   const { isFullscreen, toggleFullscreen } = useFullscreenMode();
 
-  const app = getCockpitApp(activeAppId);
+  const dynamicApp = useGameCatalogStore((s) => s.resolveGameById(activeAppId));
+  const app = dynamicApp ?? getCockpitApp(activeAppId);
   const meta = app.collectionMeta;
   const external = meta?.external;
 

@@ -2,13 +2,12 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import type {
   CockpitAppId,
   MiniGameCategoryId,
-  PlayableMiniGameManifest,
 } from '../../foundation/types';
 import { useCockpitStore } from '../../store/useCockpitStore';
+import { useGameCatalogStore } from '../../store/useGameCatalogStore';
 import {
-  buildUrlOnlyFormSubmitPayload,
   GAME_SUBMISSION_CONFIG,
-  interpretFormSubmitResponse,
+  submitGameUrlToBackend,
   validateSubmittedGameUrl,
 } from '../../config/gameSubmission';
 import {
@@ -143,6 +142,7 @@ export function GameHubApp() {
   const [quickGameUrl, setQuickGameUrl] = useState('');
   const [honeypot, setHoneypot] = useState('');
   const [submittingUrl, setSubmittingUrl] = useState(false);
+  const [failedCovers, setFailedCovers] = useState<Record<string, boolean>>({});
   const [toast, setToast] = useState<{
     id: number;
     tone: 'success' | 'error';
@@ -152,6 +152,34 @@ export function GameHubApp() {
   const quickInputRef = useRef<HTMLInputElement>(null);
   const toastTimerRef = useRef<number | null>(null);
   const toastSeqRef = useRef(0);
+
+  const remoteGames = useGameCatalogStore((s) => s.remoteGames);
+  const heroSlot1Id = useGameCatalogStore((s) => s.heroSlot1Id);
+  const heroSlot2Id = useGameCatalogStore((s) => s.heroSlot2Id);
+  const apiStatus = useGameCatalogStore((s) => s.apiStatus);
+  const loadCatalog = useGameCatalogStore((s) => s.loadCatalog);
+
+  const allGames = useMemo(
+    () => remoteGames ?? getPlayableMiniGames(),
+    [remoteGames],
+  );
+
+  useEffect(() => {
+    void loadCatalog();
+  }, [loadCatalog]);
+
+  const markCoverFailed = (gameId: string) => {
+    setFailedCovers((prev) => (prev[gameId] ? prev : { ...prev, [gameId]: true }));
+  };
+
+  const getDomainLabel = (url?: string) => {
+    if (!url) return 'ARCADE HUB';
+    try {
+      return new URL(url).hostname;
+    } catch {
+      return 'ARCADE HUB';
+    }
+  };
 
   useEffect(() => {
     return () => {
@@ -192,46 +220,20 @@ export function GameHubApp() {
 
     setSubmittingUrl(true);
     try {
-      const payload = buildUrlOnlyFormSubmitPayload(validation.normalizedUrl);
-      const response = await fetch(GAME_SUBMISSION_CONFIG.ajaxEndpoint, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Accept: 'application/json',
-        },
-        body: JSON.stringify(payload),
-      });
-
-      let responseData: unknown = null;
-      try {
-        responseData = await response.json();
-      } catch {
-        responseData = null;
-      }
-
-      const interpreted = interpretFormSubmitResponse(
-        response.status,
-        responseData,
+      const result = await submitGameUrlToBackend(
+        validation.normalizedUrl,
+        honeypot,
       );
-
-      if (!interpreted.ok) {
-        showToast('error', interpreted.errorMessage);
+      if (!result.ok) {
+        showToast('error', result.errorMessage);
         return;
       }
-
       setQuickGameUrl('');
-      showToast('success', GAME_SUBMISSION_CONFIG.successToastMessage);
-    } catch {
-      showToast('error', '提交暂时失败，请检查网络后重试');
+      showToast('success', result.message);
     } finally {
       setSubmittingUrl(false);
     }
   };
-
-  const allGames = useMemo<PlayableMiniGameManifest[]>(
-    () => getPlayableMiniGames(),
-    [],
-  );
 
   const filteredGames = useMemo(
     () => filterMiniGamesByCategory(allGames, selectedCategory),
@@ -239,9 +241,12 @@ export function GameHubApp() {
   );
 
   const heroBlueGame =
-    allGames.find((g) => g.id === 'tank-battle') ?? allGames[0];
+    (heroSlot1Id ? allGames.find((g) => g.id === heroSlot1Id) : undefined) ??
+    allGames[0];
   const heroAmberGame =
-    allGames.find((g) => g.id === 'angry-lizi') ?? allGames[1];
+    (heroSlot2Id
+      ? allGames.find((g) => g.id === heroSlot2Id && g.id !== heroBlueGame?.id)
+      : undefined) ?? allGames.find((g) => g.id !== heroBlueGame?.id);
 
   const openGame = (appId: CockpitAppId) => {
     useCockpitStore.getState().setActiveAppId(appId);
@@ -431,12 +436,30 @@ export function GameHubApp() {
                       )}
                     </div>
                     <div className="arcade-hero-shot-wrap">
-                      <img
-                        className="arcade-hero-shot"
-                        src={meta.screenshotUrl}
-                        alt={`${game.title} 实机游戏画面`}
-                        loading="eager"
-                      />
+                      {meta.screenshotUrl && !failedCovers[game.id] ? (
+                        <img
+                          className="arcade-hero-shot"
+                          src={meta.screenshotUrl}
+                          alt={`${game.title} 实机游戏画面`}
+                          loading="eager"
+                          onError={() => markCoverFailed(game.id)}
+                        />
+                      ) : (
+                        <div
+                          className={`arcade-hero-shot-fallback tone-${meta.posterTone}`}
+                          aria-hidden="true"
+                        >
+                          <span className="arcade-fallback-badge">
+                            {meta.badgeLabel}
+                          </span>
+                          <strong className="arcade-fallback-title">
+                            {meta.posterTitle}
+                          </strong>
+                          <span className="arcade-fallback-domain">
+                            {getDomainLabel(meta.external?.url)}
+                          </span>
+                        </div>
+                      )}
                     </div>
                   </article>
                 );
@@ -519,14 +542,30 @@ export function GameHubApp() {
                   const meta = game.collectionMeta;
                   const isNewTab = meta.external?.launchMode === 'new-tab';
 
+                  const hasValidCover =
+                    Boolean(meta.screenshotUrl) && !failedCovers[game.id];
+
                   const inner = (
                     <>
-                      <img
-                        className="arcade-poster-img"
-                        src={meta.screenshotUrl}
-                        alt={`${game.title} 游戏画面`}
-                        loading="lazy"
-                      />
+                      {hasValidCover ? (
+                        <img
+                          className="arcade-poster-img"
+                          src={meta.screenshotUrl}
+                          alt={`${game.title} 游戏画面`}
+                          loading="lazy"
+                          onError={() => markCoverFailed(game.id)}
+                        />
+                      ) : (
+                        <div
+                          className={`arcade-poster-fallback tone-${meta.posterTone}`}
+                          aria-hidden="true"
+                        >
+                          <span className="arcade-fallback-glyph">🎮</span>
+                          <span className="arcade-fallback-domain">
+                            {getDomainLabel(meta.external?.url)}
+                          </span>
+                        </div>
+                      )}
                       <div
                         className={`arcade-poster-scrim scrim-${meta.posterTone}`}
                         aria-hidden="true"
@@ -620,42 +659,55 @@ export function GameHubApp() {
                 </div>
               </div>
 
-              <form
-                className="arcade-submit-quickform"
-                onSubmit={(event) => void handleQuickSubmit(event)}
-                noValidate
-              >
-                <input
-                  type="text"
-                  name="_honey"
-                  value={honeypot}
-                  onChange={(event) => setHoneypot(event.target.value)}
-                  tabIndex={-1}
-                  autoComplete="off"
-                  className="arcade-submit-honeypot"
-                  aria-hidden="true"
-                />
-                <input
-                  ref={quickInputRef}
-                  type="text"
-                  inputMode="url"
-                  className="arcade-submit-quickinput"
-                  value={quickGameUrl}
-                  onChange={(event) => setQuickGameUrl(event.target.value)}
-                  placeholder={GAME_SUBMISSION_CONFIG.placeholder}
-                  aria-label="小游戏网址"
-                  disabled={submittingUrl}
-                />
-                <button
-                  type="submit"
-                  className="arcade-btn arcade-btn-primary arcade-submit-cta"
-                  disabled={submittingUrl}
+              {apiStatus === 'static-only' ? (
+                <div className="arcade-submit-mirror-wrap">
+                  <a
+                    href={GAME_SUBMISSION_CONFIG.livePortalUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="arcade-btn arcade-btn-primary arcade-submit-cta arcade-submit-mirror-cta"
+                  >
+                    前往 game.divis.vip 提交小游戏 ↗
+                  </a>
+                </div>
+              ) : (
+                <form
+                  className="arcade-submit-quickform"
+                  onSubmit={(event) => void handleQuickSubmit(event)}
+                  noValidate
                 >
-                  {submittingUrl
-                    ? GAME_SUBMISSION_CONFIG.submittingLabel
-                    : GAME_SUBMISSION_CONFIG.ctaLabel}
-                </button>
-              </form>
+                  <input
+                    type="text"
+                    name="_honey"
+                    value={honeypot}
+                    onChange={(event) => setHoneypot(event.target.value)}
+                    tabIndex={-1}
+                    autoComplete="off"
+                    className="arcade-submit-honeypot"
+                    aria-hidden="true"
+                  />
+                  <input
+                    ref={quickInputRef}
+                    type="text"
+                    inputMode="url"
+                    className="arcade-submit-quickinput"
+                    value={quickGameUrl}
+                    onChange={(event) => setQuickGameUrl(event.target.value)}
+                    placeholder={GAME_SUBMISSION_CONFIG.placeholder}
+                    aria-label="小游戏网址"
+                    disabled={submittingUrl}
+                  />
+                  <button
+                    type="submit"
+                    className="arcade-btn arcade-btn-primary arcade-submit-cta"
+                    disabled={submittingUrl}
+                  >
+                    {submittingUrl
+                      ? GAME_SUBMISSION_CONFIG.submittingLabel
+                      : GAME_SUBMISSION_CONFIG.ctaLabel}
+                  </button>
+                </form>
+              )}
             </section>
           </div>
         </div>

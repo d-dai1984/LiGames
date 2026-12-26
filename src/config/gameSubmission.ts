@@ -6,9 +6,8 @@ export interface GameSubmissionConfig {
   ctaLabel: string;
   submittingLabel: string;
   successToastMessage: string;
-  recipientEmail: string;
-  ajaxEndpoint: string;
-  sourceLabel: string;
+  apiEndpoint: string;
+  livePortalUrl: string;
 }
 
 export type SubmittedGameUrlValidationResult =
@@ -21,14 +20,14 @@ export type SubmittedGameUrlValidationResult =
       errorMessage: string;
     };
 
-export type FormSubmitInterpretResult =
+export type BackendSubmissionResult =
   | {
       ok: true;
-      pendingActivation: boolean;
+      duplicate: boolean;
+      message: string;
     }
   | {
       ok: false;
-      pendingActivation: false;
       errorMessage: string;
     };
 
@@ -36,14 +35,13 @@ export const GAME_SUBMISSION_CONFIG: GameSubmissionConfig = {
   title: '登记我的小游戏',
   badge: '一键投稿',
   subtitle:
-    '有好玩的网页小游戏？直接贴上网址提交即可，截图与作者信息由我们收录时统一整理。',
+    '有好玩的网页小游戏？直接贴上网址提交，系统会自动抓取简介与封面并在审核后上架展示。',
   placeholder: '粘贴小游戏网址 https://...',
   ctaLabel: '提交登记',
   submittingLabel: '提交中...',
-  successToastMessage: '提交成功！已收到你的小游戏网址，我们会尽快收录',
-  recipientEmail: 'd-dai1984@qq.com',
-  ajaxEndpoint: 'https://formsubmit.co/ajax/d-dai1984@qq.com',
-  sourceLabel: 'LiGames 小游戏游乐场 (https://d-dai1984.github.io/LiGames/)',
+  successToastMessage: '提交成功！已进入审核队列，审核通过后将自动上架',
+  apiEndpoint: '/api/submissions',
+  livePortalUrl: 'https://game.divis.vip/',
 };
 
 const DANGEROUS_SCHEME_RE = /^(javascript|data|vbscript|file|mailto|tel):/i;
@@ -96,45 +94,57 @@ export function validateSubmittedGameUrl(
   return { valid: true, normalizedUrl };
 }
 
-export function buildUrlOnlyFormSubmitPayload(
-  normalizedUrl: string,
-): Record<string, string> {
-  const host = new URL(normalizedUrl).hostname;
-  return {
-    _subject: `【小游戏游乐场】新小游戏网址投稿：${host}`,
-    _template: 'table',
-    _captcha: 'false',
-    _honey: '',
-    游戏网址: normalizedUrl,
-    提交来源: GAME_SUBMISSION_CONFIG.sourceLabel,
-  };
-}
-
-export function interpretFormSubmitResponse(
+export function interpretSubmissionResponse(
   httpStatus: number,
   body: unknown,
-): FormSubmitInterpretResult {
-  if (body && typeof body === 'object') {
-    const record = body as Record<string, unknown>;
-    const success = record.success;
-    const message = typeof record.message === 'string' ? record.message : '';
+): BackendSubmissionResult {
+  const record =
+    body && typeof body === 'object' ? (body as Record<string, unknown>) : null;
 
-    if (success === true || success === 'true') {
-      return { ok: true, pendingActivation: false };
-    }
-
-    if (/needs activation|activate form/i.test(message)) {
-      return { ok: true, pendingActivation: true };
-    }
+  if (httpStatus >= 200 && httpStatus < 300 && record && record.ok === true) {
+    const duplicate = record.duplicate === true;
+    const message =
+      typeof record.message === 'string' && record.message.trim().length > 0
+        ? record.message.trim()
+        : GAME_SUBMISSION_CONFIG.successToastMessage;
+    return { ok: true, duplicate, message };
   }
 
-  if (httpStatus >= 200 && httpStatus < 300 && body === null) {
-    return { ok: true, pendingActivation: false };
-  }
+  const errorMessage =
+    record && typeof record.error === 'string' && record.error.trim().length > 0
+      ? record.error.trim()
+      : '提交暂时失败，请检查网络后重试';
 
-  return {
-    ok: false,
-    pendingActivation: false,
-    errorMessage: '提交暂时失败，请检查网络后重试',
-  };
+  return { ok: false, errorMessage };
+}
+
+export async function submitGameUrlToBackend(
+  normalizedUrl: string,
+  honeypot = '',
+  fetchImpl: typeof fetch = globalThis.fetch,
+): Promise<BackendSubmissionResult> {
+  try {
+    const response = await fetchImpl(GAME_SUBMISSION_CONFIG.apiEndpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      body: JSON.stringify({ url: normalizedUrl, _honey: honeypot }),
+    });
+
+    let body: unknown = null;
+    try {
+      body = await response.json();
+    } catch {
+      body = null;
+    }
+
+    return interpretSubmissionResponse(response.status, body);
+  } catch {
+    return {
+      ok: false,
+      errorMessage: '提交暂时失败，请检查网络后重试',
+    };
+  }
 }

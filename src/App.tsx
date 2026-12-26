@@ -8,6 +8,7 @@ import {
   transientTouches,
   useCockpitStore,
 } from './store/useCockpitStore';
+import { useGameCatalogStore } from './store/useGameCatalogStore';
 import { multiTouchManager } from './systems/touch/MultiTouchManager';
 import { useFullscreenMode } from './utils/fullscreen';
 
@@ -36,7 +37,8 @@ function CockpitShell() {
   const setViewportSize = useCockpitStore((s) => s.setViewportSize);
   const setTouchCounts = useCockpitStore((s) => s.setTouchCounts);
 
-  const activeApp = getCockpitApp(activeAppId);
+  const dynamicApp = useGameCatalogStore((s) => s.resolveGameById(activeAppId));
+  const activeApp = dynamicApp ?? getCockpitApp(activeAppId);
   const ActiveAppComponent = activeApp.Component;
   const { isFullscreen } = useFullscreenMode();
   const debugMode = isDebugModeEnabled(

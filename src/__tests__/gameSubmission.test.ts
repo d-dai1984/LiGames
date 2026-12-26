@@ -1,21 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import {
-  buildUrlOnlyFormSubmitPayload,
   GAME_SUBMISSION_CONFIG,
-  interpretFormSubmitResponse,
+  interpretSubmissionResponse,
   normalizeSubmittedGameUrl,
+  submitGameUrlToBackend,
   validateSubmittedGameUrl,
 } from '../config/gameSubmission';
 
-describe('Game submission configuration (URL-only)', () => {
-  it('configures exact bottom banner title, CTA, toast copy, and confirmed QQ email endpoint', () => {
+describe('Game submission configuration (same-origin backend)', () => {
+  it('configures exact bottom banner copy, same-origin API endpoint, and live portal URL', () => {
     expect(GAME_SUBMISSION_CONFIG.title).toBe('登记我的小游戏');
     expect(GAME_SUBMISSION_CONFIG.ctaLabel).toBe('提交登记');
     expect(GAME_SUBMISSION_CONFIG.successToastMessage).toContain('提交成功');
-    expect(GAME_SUBMISSION_CONFIG.recipientEmail).toBe('d-dai1984@qq.com');
-    expect(GAME_SUBMISSION_CONFIG.ajaxEndpoint).toBe(
-      'https://formsubmit.co/ajax/d-dai1984@qq.com',
-    );
+    expect(GAME_SUBMISSION_CONFIG.apiEndpoint).toBe('/api/submissions');
+    expect(GAME_SUBMISSION_CONFIG.livePortalUrl).toBe('https://game.divis.vip/');
     expect(GAME_SUBMISSION_CONFIG.subtitle.trim().length).toBeGreaterThan(0);
   });
 });
@@ -75,50 +73,66 @@ describe('validateSubmittedGameUrl', () => {
   });
 });
 
-describe('buildUrlOnlyFormSubmitPayload and response interpretation', () => {
-  it('builds minimal URL-only table payload for FormSubmit AJAX', () => {
-    const payload = buildUrlOnlyFormSubmitPayload(
-      'https://zwxll.github.io/galaxy-christmas-tree',
-    );
-
-    expect(payload).toEqual({
-      _subject: '【小游戏游乐场】新小游戏网址投稿：zwxll.github.io',
-      _template: 'table',
-      _captcha: 'false',
-      _honey: '',
-      游戏网址: 'https://zwxll.github.io/galaxy-christmas-tree',
-      提交来源: 'LiGames 小游戏游乐场 (https://d-dai1984.github.io/LiGames/)',
-    });
-  });
-
-  it('interprets both activated success and pre-activation queued responses as accepted', () => {
-    expect(interpretFormSubmitResponse(200, { success: 'true' })).toEqual({
-      ok: true,
-      pendingActivation: false,
-    });
-    expect(interpretFormSubmitResponse(200, { success: true })).toEqual({
-      ok: true,
-      pendingActivation: false,
-    });
-
+describe('interpretSubmissionResponse and submitGameUrlToBackend', () => {
+  it('interprets 201 queued, 200 duplicate, and error responses cleanly', () => {
     expect(
-      interpretFormSubmitResponse(200, {
-        success: 'false',
-        message:
-          "This form needs Activation. We've sent you an email containing an 'Activate Form' link. Just click it and your form will be actived!",
+      interpretSubmissionResponse(201, {
+        ok: true,
+        id: 12,
+        duplicate: false,
+        message: '提交成功！已进入审核队列',
       }),
     ).toEqual({
       ok: true,
-      pendingActivation: true,
+      duplicate: false,
+      message: '提交成功！已进入审核队列',
     });
 
-    const failed = interpretFormSubmitResponse(500, {
-      success: 'false',
-      message: 'Internal error',
+    expect(
+      interpretSubmissionResponse(200, {
+        ok: true,
+        duplicate: true,
+        message: '该网址已经在审核队列中，无需重复提交',
+      }),
+    ).toEqual({
+      ok: true,
+      duplicate: true,
+      message: '该网址已经在审核队列中，无需重复提交',
+    });
+
+    const failed = interpretSubmissionResponse(429, {
+      ok: false,
+      error: '提交过于频繁，请稍后再试',
     });
     expect(failed.ok).toBe(false);
     if (!failed.ok) {
-      expect(failed.errorMessage.length).toBeGreaterThan(0);
+      expect(failed.errorMessage).toBe('提交过于频繁，请稍后再试');
     }
+  });
+
+  it('posts JSON payload with url and honeypot to /api/submissions', async () => {
+    let capturedUrl = '';
+    let capturedBody: Record<string, unknown> | null = null;
+    const mockFetch = async (url: string, init?: RequestInit) => {
+      capturedUrl = url;
+      capturedBody = JSON.parse(String(init?.body || '{}'));
+      return new Response(
+        JSON.stringify({ ok: true, id: 5, duplicate: false, message: '提交成功！已进入审核队列' }),
+        { status: 201, headers: { 'content-type': 'application/json' } },
+      );
+    };
+
+    const res = await submitGameUrlToBackend(
+      'https://cool.example.com/',
+      '',
+      mockFetch as typeof fetch,
+    );
+    expect(capturedUrl).toBe('/api/submissions');
+    expect(capturedBody).toEqual({ url: 'https://cool.example.com/', _honey: '' });
+    expect(res).toEqual({
+      ok: true,
+      duplicate: false,
+      message: '提交成功！已进入审核队列',
+    });
   });
 });
