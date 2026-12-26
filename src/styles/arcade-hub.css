@@ -251,6 +251,49 @@
   box-shadow: 0 2px 6px rgba(15, 23, 42, 0.04);
 }
 
+.arcade-fullscreen-btn.is-active {
+  background: #eef5ff;
+  border-color: #b9d7ff;
+  color: #1870eb;
+}
+
+/* Edge-to-Edge Window-Fill Fullscreen Mode */
+.game-hub-root[data-fullscreen='true'] {
+  padding: 0 !important;
+  background: var(--arcade-surface);
+}
+
+.game-hub-root[data-fullscreen='true'] .hub-shell-card {
+  max-width: none;
+  width: 100%;
+  min-height: 100%;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.game-hub-root[data-fullscreen='true'] .arcade-navbar {
+  padding: 14px 28px;
+}
+
+.game-hub-root[data-fullscreen='true'] .hub-shell-body {
+  flex: 1;
+  padding: 20px 28px 24px;
+  gap: 18px;
+}
+
+.game-hub-root[data-fullscreen='true'] .arcade-hero-card {
+  min-height: clamp(210px, 24vh, 290px);
+}
+
+.game-hub-root[data-fullscreen='true'] .arcade-poster-card {
+  min-height: clamp(214px, 27vh, 310px);
+}
+
+.game-hub-root[data-fullscreen='true'] .arcade-submit-banner {
+  margin-top: auto;
+}
+
 .arcade-btn-primary {
   background: linear-gradient(180deg, #2e8fff 0%, #1772ef 100%);
   border: 1px solid #166de6;
@@ -1727,6 +1770,24 @@ button.arcade-medallion:active {
     min-height: 36px;
     padding: 0 12px;
     font-size: 13px;
+  }
+
+  .arcade-fullscreen-btn {
+    width: 36px;
+    padding: 0;
+  }
+
+  .arcade-fullscreen-label {
+    display: none;
+  }
+
+  .game-hub-root[data-fullscreen='true'] .arcade-navbar {
+    padding: 10px 14px;
+  }
+
+  .game-hub-root[data-fullscreen='true'] .hub-shell-body {
+    padding: 12px 14px 20px;
+    gap: 14px;
   }
 
   .hub-shell-body {

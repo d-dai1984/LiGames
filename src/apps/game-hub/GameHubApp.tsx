@@ -16,6 +16,12 @@ import {
   getPlayableMiniGames,
   MINI_GAME_CATEGORIES,
 } from '../registry';
+import {
+  exitDocumentFullscreen,
+  getNativeFullscreenElement,
+  requestElementFullscreen,
+  subscribeFullscreenChange,
+} from '../../utils/fullscreen';
 import { AboutCreatorModal } from './AboutCreatorModal';
 
 /* ==========================================================================
@@ -172,6 +178,41 @@ function UpcomingRocketArtwork() {
   );
 }
 
+function FullscreenToggleIcon({ active }: { active: boolean }) {
+  if (active) {
+    return (
+      <svg
+        viewBox="0 0 20 20"
+        width="16"
+        height="16"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+      >
+        <path d="M7 3v4H3M13 3v4h4M3 13h4v4M17 13h-4v4" />
+      </svg>
+    );
+  }
+  return (
+    <svg
+      viewBox="0 0 20 20"
+      width="16"
+      height="16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M3 7V3h4M13 3h4v4M17 13v4h-4M7 17H3v-4" />
+    </svg>
+  );
+}
+
 /* ==========================================================================
    Main GameHubApp — Electric Ice-White Arcade Portal with Real Game Captures
    ========================================================================== */
@@ -180,6 +221,9 @@ export function GameHubApp() {
   const [selectedCategory, setSelectedCategory] =
     useState<MiniGameCategoryId>('all');
   const [aboutOpen, setAboutOpen] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState<boolean>(() =>
+    Boolean(getNativeFullscreenElement()),
+  );
   const [quickGameUrl, setQuickGameUrl] = useState('');
   const [honeypot, setHoneypot] = useState('');
   const [submittingUrl, setSubmittingUrl] = useState(false);
@@ -192,6 +236,43 @@ export function GameHubApp() {
   const quickInputRef = useRef<HTMLInputElement>(null);
   const toastTimerRef = useRef<number | null>(null);
   const toastSeqRef = useRef(0);
+  const fallbackExpandedRef = useRef(false);
+
+  useEffect(() => {
+    const syncFullscreen = () => {
+      const nativeActive = Boolean(getNativeFullscreenElement());
+      if (nativeActive) {
+        fallbackExpandedRef.current = false;
+        setIsFullscreen(true);
+      } else if (!fallbackExpandedRef.current) {
+        setIsFullscreen(false);
+      }
+    };
+    return subscribeFullscreenChange(syncFullscreen);
+  }, []);
+
+  const handleToggleFullscreen = async () => {
+    if (isFullscreen) {
+      if (getNativeFullscreenElement()) {
+        await exitDocumentFullscreen();
+      }
+      fallbackExpandedRef.current = false;
+      setIsFullscreen(false);
+      return;
+    }
+
+    const enteredNative = await requestElementFullscreen(
+      typeof document !== 'undefined' ? document.documentElement : undefined,
+    );
+    if (enteredNative) {
+      fallbackExpandedRef.current = false;
+      setIsFullscreen(true);
+      return;
+    }
+
+    fallbackExpandedRef.current = true;
+    setIsFullscreen(true);
+  };
 
   useEffect(() => {
     return () => {
@@ -316,7 +397,11 @@ export function GameHubApp() {
 
   return (
     <div className="game-hub-viewport">
-      <div className="game-hub-root" aria-label="小游戏游乐场首页">
+      <div
+        className="game-hub-root"
+        data-fullscreen={isFullscreen ? 'true' : 'false'}
+        aria-label="小游戏游乐场首页"
+      >
         <div className="hub-shell-card">
           {/* 1. Minimal Crisp White Top Navigation Bar */}
           <header className="arcade-navbar">
@@ -375,6 +460,19 @@ export function GameHubApp() {
             </div>
 
             <div className="arcade-nav-actions">
+              <button
+                type="button"
+                className={`arcade-btn arcade-btn-outline arcade-fullscreen-btn ${isFullscreen ? 'is-active' : ''}`}
+                onClick={() => void handleToggleFullscreen()}
+                aria-pressed={isFullscreen}
+                aria-label={isFullscreen ? '退出全屏显示' : '全屏显示撑满窗口'}
+                title={isFullscreen ? '退出全屏 (Esc)' : '全屏撑满窗口'}
+              >
+                <FullscreenToggleIcon active={isFullscreen} />
+                <span className="arcade-fullscreen-label">
+                  {isFullscreen ? '退出全屏' : '全屏'}
+                </span>
+              </button>
               <button
                 type="button"
                 className="arcade-btn arcade-btn-outline"
