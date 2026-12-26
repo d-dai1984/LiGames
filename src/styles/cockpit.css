@@ -60,6 +60,27 @@ body,
     0 0 0 1px rgba(255, 255, 255, 0.08) inset;
 }
 
+.cockpit-screen-frame[data-fullscreen='true'] {
+  width: 100% !important;
+  height: 100% !important;
+  max-width: none !important;
+  max-height: none !important;
+  border: none !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+
+.cockpit-screen-frame[data-fullscreen='true'] .sim-status-bar,
+.cockpit-screen-frame[data-fullscreen='true'] .sim-bottom-dock {
+  display: none !important;
+}
+
+.cockpit-screen-frame.with-system-bars[data-fullscreen='true'] .cockpit-overlay-layer,
+.cockpit-screen-frame.with-system-bars[data-fullscreen='true'] .external-game-stage {
+  top: 0;
+  bottom: 0;
+}
+
 .cockpit-stage-surface {
   position: absolute;
   inset: 0;

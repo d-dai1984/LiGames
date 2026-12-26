@@ -9,6 +9,7 @@ import {
   useCockpitStore,
 } from './store/useCockpitStore';
 import { multiTouchManager } from './systems/touch/MultiTouchManager';
+import { useFullscreenMode } from './utils/fullscreen';
 
 interface BoxSize {
   width: number;
@@ -37,6 +38,7 @@ function CockpitShell() {
 
   const activeApp = getCockpitApp(activeAppId);
   const ActiveAppComponent = activeApp.Component;
+  const { isFullscreen } = useFullscreenMode();
   const debugMode = isDebugModeEnabled(
     typeof window !== 'undefined' ? window.location.search : '',
   );
@@ -70,12 +72,13 @@ function CockpitShell() {
   }, []);
 
   const isSimulated = presetId !== 'native-responsive';
+  const effectiveSimulated = isSimulated && !isFullscreen;
   const preset = getScreenPreset(presetId);
 
   let frameWidth = hostSize.width;
   let frameHeight = hostSize.height;
 
-  if (isSimulated) {
+  if (effectiveSimulated) {
     const maxW = Math.max(320, hostSize.width - 32);
     const maxH = Math.max(200, hostSize.height - 32);
     const targetAspect = preset.aspectRatio;
@@ -129,9 +132,10 @@ function CockpitShell() {
           .filter(Boolean)
           .join(' ')}
         data-debug-mode={debugMode ? 'true' : 'false'}
+        data-fullscreen={isFullscreen ? 'true' : 'false'}
         style={{
-          width: isSimulated ? `${frameWidth}px` : '100%',
-          height: isSimulated ? `${frameHeight}px` : '100%',
+          width: effectiveSimulated ? `${frameWidth}px` : '100%',
+          height: effectiveSimulated ? `${frameHeight}px` : '100%',
         }}
       >
         <div

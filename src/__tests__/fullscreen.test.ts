@@ -1,11 +1,15 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   computeFullscreenScaleMetrics,
+  computeZooHudFullscreenMetrics,
   exitDocumentFullscreen,
+  getIsFullscreenActive,
   getNativeFullscreenElement,
   isNativeFullscreenSupported,
   requestElementFullscreen,
+  resetFallbackFullscreenForTests,
   subscribeFullscreenChange,
+  toggleAppFullscreen,
 } from '../utils/fullscreen';
 
 describe('fullscreen utilities', () => {
@@ -186,5 +190,103 @@ describe('computeFullscreenScaleMetrics', () => {
       virtualWidth: 1024,
       virtualHeight: 680,
     });
+  });
+});
+
+describe('toggleAppFullscreen & cross-view persistence', () => {
+  afterEach(() => {
+    resetFallbackFullscreenForTests();
+  });
+
+  it('enters and exits native fullscreen cleanly when supported', async () => {
+    const mockDoc = {
+      fullscreenElement: null as Element | null,
+      documentElement: {} as HTMLElement,
+      exitFullscreen: vi.fn(),
+    };
+    mockDoc.documentElement = {
+      requestFullscreen: vi.fn().mockImplementation(async () => {
+        mockDoc.fullscreenElement = mockDoc.documentElement;
+      }),
+    } as unknown as HTMLElement;
+    mockDoc.exitFullscreen = vi.fn().mockImplementation(async () => {
+      mockDoc.fullscreenElement = null;
+    });
+
+    const doc = mockDoc as unknown as Document;
+    expect(getIsFullscreenActive(doc)).toBe(false);
+
+    const entered = await toggleAppFullscreen(doc);
+    expect(entered).toBe(true);
+    expect(getIsFullscreenActive(doc)).toBe(true);
+    expect(mockDoc.fullscreenElement).toBe(mockDoc.documentElement);
+
+    const exited = await toggleAppFullscreen(doc);
+    expect(exited).toBe(false);
+    expect(getIsFullscreenActive(doc)).toBe(false);
+    expect(mockDoc.fullscreenElement).toBeNull();
+    expect(mockDoc.exitFullscreen).toHaveBeenCalledTimes(1);
+  });
+
+  it('activates shared fallback fullscreen when requestFullscreen rejects or is missing, persisting across views until toggled off', async () => {
+    const blockedDoc = {
+      fullscreenElement: null,
+      documentElement: {
+        requestFullscreen: vi.fn().mockRejectedValue(new Error('blocked')),
+      },
+    } as unknown as Document;
+
+    expect(getIsFullscreenActive(blockedDoc)).toBe(false);
+    expect(await toggleAppFullscreen(blockedDoc)).toBe(true);
+    expect(getIsFullscreenActive(blockedDoc)).toBe(true);
+    // Persists across another consumer/view reading shared fullscreen state
+    expect(getIsFullscreenActive(undefined)).toBe(true);
+
+    expect(await toggleAppFullscreen(blockedDoc)).toBe(false);
+    expect(getIsFullscreenActive(blockedDoc)).toBe(false);
+
+    const unsupportedDoc = {
+      fullscreenElement: null,
+      documentElement: {},
+    } as unknown as Document;
+
+    expect(await toggleAppFullscreen(unsupportedDoc)).toBe(true);
+    expect(getIsFullscreenActive(unsupportedDoc)).toBe(true);
+    expect(await toggleAppFullscreen(unsupportedDoc)).toBe(false);
+    expect(getIsFullscreenActive(unsupportedDoc)).toBe(false);
+  });
+});
+
+describe('computeZooHudFullscreenMetrics', () => {
+  it('keeps scale at 1 on 1120x880 car split-screen, 1440x810, and mobile portrait', () => {
+    expect(computeZooHudFullscreenMetrics(1120, 880)).toEqual({
+      scale: 1,
+      virtualWidth: 1120,
+      virtualHeight: 880,
+    });
+    expect(computeZooHudFullscreenMetrics(1440, 810)).toEqual({
+      scale: 1,
+      virtualWidth: 1440,
+      virtualHeight: 810,
+    });
+    expect(computeZooHudFullscreenMetrics(390, 844)).toEqual({
+      scale: 1,
+      virtualWidth: 390,
+      virtualHeight: 844,
+    });
+  });
+
+  it('scales proportionally on 1920x1080 and 2880x1620 without overflowing viewport', () => {
+    const fhd = computeZooHudFullscreenMetrics(1920, 1080);
+    expect(fhd.scale).toBeCloseTo(1080 / 920, 3);
+    expect(Math.round(fhd.virtualWidth * fhd.scale)).toBe(1920);
+    expect(fhd.virtualHeight).toBe(920);
+    expect(Math.round(fhd.virtualHeight * fhd.scale)).toBeLessThanOrEqual(1080);
+
+    const k3 = computeZooHudFullscreenMetrics(2880, 1620);
+    expect(k3.scale).toBeCloseTo(1620 / 920, 3);
+    expect(Math.round(k3.virtualWidth * k3.scale)).toBe(2880);
+    expect(k3.virtualHeight).toBe(920);
+    expect(Math.round(k3.virtualHeight * k3.scale)).toBeLessThanOrEqual(1620);
   });
 });

@@ -1603,12 +1603,24 @@ button.arcade-medallion:active {
   padding-right: 196px;
 }
 
+.external-topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
 .external-back-btn,
-.external-open-btn {
+.external-open-btn,
+.external-fullscreen-btn {
   min-height: 40px;
   padding: 0 16px;
   font-size: 14px;
   font-weight: 800;
+}
+
+.external-fullscreen-btn {
+  padding: 0 14px;
 }
 
 .external-title-group {
@@ -2153,11 +2165,21 @@ button.arcade-medallion:active {
     gap: 8px;
   }
 
+  .external-topbar-actions {
+    gap: 6px;
+  }
+
   .external-back-btn,
   .external-open-btn {
     min-height: 36px;
     padding: 0 10px;
     font-size: 12.5px;
+  }
+
+  .external-fullscreen-btn {
+    width: 36px;
+    min-height: 36px;
+    padding: 0;
   }
 
   .external-game-title {

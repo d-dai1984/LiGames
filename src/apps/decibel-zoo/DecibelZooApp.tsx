@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import QRCode from 'qrcode';
+import { FullscreenToggleIcon } from '../../components/FullscreenToggleIcon';
 import {
   buildPhoneJoinUrl,
   CarMicReceiver,
@@ -13,6 +14,10 @@ import {
   type AudioSourceKind,
   type CarReceiverSnapshot,
 } from '../../foundation';
+import {
+  computeZooHudFullscreenMetrics,
+  useFullscreenMode,
+} from '../../utils/fullscreen';
 import { ZooCanvasStage, type ChorusMode } from './scene/ZooCanvasStage';
 import { createInitialZooSpringFrame, ZooSpringEngine } from './springEngine';
 import {
@@ -115,8 +120,15 @@ export function DecibelZooApp() {
   const micStatus = useCockpitStore((s) => s.micStatus);
   const micMode = useCockpitStore((s) => s.micMode);
   const micError = useCockpitStore((s) => s.micError);
+  const viewportWidth = useCockpitStore((s) => s.viewportWidth);
+  const viewportHeight = useCockpitStore((s) => s.viewportHeight);
   const setMicStatus = useCockpitStore((s) => s.setMicStatus);
 
+  const { isFullscreen, toggleFullscreen } = useFullscreenMode();
+  const zooFsMetrics = useMemo(
+    () => computeZooHudFullscreenMetrics(viewportWidth, viewportHeight),
+    [viewportWidth, viewportHeight],
+  );
   const platform = useMemo(() => detectRuntimePlatform(), []);
 
   const [animalId, setAnimalId] = useState<AnimalId>('marmot');
@@ -516,14 +528,9 @@ export function DecibelZooApp() {
 
   return (
     <div
+      className="decibel-zoo-root"
+      data-fullscreen={isFullscreen ? 'true' : 'false'}
       onPointerDown={() => microphoneEngine.resumeIfNeeded()}
-      style={{
-        position: 'relative',
-        width: '100%',
-        height: '100%',
-        overflow: 'hidden',
-        backgroundColor: '#3CCBE0',
-      }}
     >
       <ZooCanvasStage
         animalId={animalId}
@@ -588,7 +595,21 @@ export function DecibelZooApp() {
       )}
 
       {/* Flat Bright Cartoon HUD Overlay */}
-      <div className="zoo-hud-layer" aria-label="分贝疯狂动物园界面">
+      <div
+        className="zoo-hud-layer"
+        aria-label="分贝疯狂动物园界面"
+        style={
+          isFullscreen && zooFsMetrics.scale > 1
+            ? {
+                zoom: zooFsMetrics.scale,
+                width: `${zooFsMetrics.virtualWidth}px`,
+                height: `${zooFsMetrics.virtualHeight}px`,
+                right: 'auto',
+                bottom: 'auto',
+              }
+            : undefined
+        }
+      >
         {/* Top Row: Back+Decibel+Eggs(+Portrait QR) | Burst Gauge | Direct Mic + QR + Progressive Test */}
         <div className="zoo-hud-top">
           {/* Top-Left: Chunky White Back Pill + Jelly Decibel Meter + Easter Egg Badge */}
@@ -660,6 +681,17 @@ export function DecibelZooApp() {
             >
               {phoneConnected ? '📱✓' : '📱'}
             </button>
+
+            <button
+              type="button"
+              className={`zoo-pill zoo-fs-portrait-btn ${isFullscreen ? 'is-active' : ''}`}
+              onClick={() => void toggleFullscreen()}
+              aria-pressed={isFullscreen}
+              aria-label={isFullscreen ? '退出全屏显示' : '全屏显示撑满窗口'}
+              title={isFullscreen ? '退出全屏 (Esc)' : '全屏撑满窗口'}
+            >
+              <FullscreenToggleIcon active={isFullscreen} size={16} />
+            </button>
           </div>
 
           {/* Top-Center: Stress-Relief Burst Energy Gauge + Progressive Test Button */}
@@ -705,8 +737,25 @@ export function DecibelZooApp() {
             )}
           </div>
 
-          {/* Top-Right: 1-Tap Direct Local/iPhone Mic + Wireless QR */}
+          {/* Top-Right: Fullscreen Toggle + 1-Tap Direct Local/iPhone Mic + Wireless QR */}
           <div className="zoo-hud-top-right">
+            <button
+              type="button"
+              className={`zoo-pill zoo-fullscreen-btn ${isFullscreen ? 'is-active' : ''}`}
+              onClick={() => void toggleFullscreen()}
+              aria-pressed={isFullscreen}
+              aria-label={isFullscreen ? '退出全屏显示' : '全屏显示撑满窗口'}
+              title={isFullscreen ? '退出全屏 (Esc)' : '全屏撑满窗口'}
+            >
+              <FullscreenToggleIcon active={isFullscreen} size={20} />
+              <span className="zoo-label-full">
+                {isFullscreen ? '退出全屏' : '全屏'}
+              </span>
+              <span className="zoo-label-compact">
+                {isFullscreen ? '退出' : '全屏'}
+              </span>
+            </button>
+
             <button
               type="button"
               className={`zoo-pill ${directMicClass}`}

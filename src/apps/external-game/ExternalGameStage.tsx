@@ -1,10 +1,13 @@
 import { useEffect, useState } from 'react';
+import { FullscreenToggleIcon } from '../../components/FullscreenToggleIcon';
 import { useCockpitStore } from '../../store/useCockpitStore';
+import { useFullscreenMode } from '../../utils/fullscreen';
 import { getCockpitApp } from '../registry';
 
 export function ExternalGameStage() {
   const activeAppId = useCockpitStore((s) => s.activeAppId);
   const setActiveAppId = useCockpitStore((s) => s.setActiveAppId);
+  const { isFullscreen, toggleFullscreen } = useFullscreenMode();
 
   const app = getCockpitApp(activeAppId);
   const meta = app.collectionMeta;
@@ -51,14 +54,30 @@ export function ExternalGameStage() {
           )}
         </div>
 
-        <a
-          href={external.url}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="arcade-btn arcade-btn-primary external-open-btn"
-        >
-          独立窗口打开 ↗
-        </a>
+        <div className="external-topbar-actions">
+          <button
+            type="button"
+            className={`arcade-btn arcade-btn-outline arcade-fullscreen-btn external-fullscreen-btn ${isFullscreen ? 'is-active' : ''}`}
+            onClick={() => void toggleFullscreen()}
+            aria-pressed={isFullscreen}
+            aria-label={isFullscreen ? '退出全屏显示' : '全屏显示撑满窗口'}
+            title={isFullscreen ? '退出全屏 (Esc)' : '全屏撑满窗口'}
+          >
+            <FullscreenToggleIcon active={isFullscreen} />
+            <span className="arcade-fullscreen-label">
+              {isFullscreen ? '退出全屏' : '全屏'}
+            </span>
+          </button>
+
+          <a
+            href={external.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="arcade-btn arcade-btn-primary external-open-btn"
+          >
+            独立窗口打开 ↗
+          </a>
+        </div>
       </header>
 
       <div className="external-game-frame-wrap">
