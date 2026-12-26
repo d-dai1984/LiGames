@@ -54,6 +54,7 @@ export interface MiniGameCollectionMeta {
   posterSubtitle: string;
   badgeLabel: string;
   screenshotUrl: string;
+  heroImageUrl?: string;
   external?: MiniGameExternalConfig;
 }
 

@@ -231,3 +231,52 @@ test('fetchSubmissionMetadata calls optional external fallback hook when HTML ha
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('checkExternalGameHealth handles 200, HEAD 405->GET fallback, 404 broken, timeout, and SSRF block', async () => {
+  const publicDns = async () => [{ address: '93.184.216.34', family: 4 }];
+
+  // HEAD 405 -> fallback GET 200 => ok
+  const methodsSeen = [];
+  const okRes = await fetcher.checkExternalGameHealth({
+    url: 'https://alive.example.com/',
+    dnsLookupImpl: publicDns,
+    fetchImpl: async (_u, init) => {
+      methodsSeen.push(init.method);
+      if (init.method === 'HEAD') return new Response(null, { status: 405 });
+      return new Response('<html>ok</html>', { status: 200 });
+    },
+  });
+  assert.deepEqual(methodsSeen, ['HEAD', 'GET']);
+  assert.equal(okRes.healthStatus, 'ok');
+  assert.equal(okRes.healthHttpCode, 200);
+
+  // 404 => broken
+  const brokenRes = await fetcher.checkExternalGameHealth({
+    url: 'https://gone.example.com/',
+    dnsLookupImpl: publicDns,
+    fetchImpl: async () => new Response('Not Found', { status: 404 }),
+  });
+  assert.equal(brokenRes.healthStatus, 'broken');
+  assert.equal(brokenRes.healthHttpCode, 404);
+
+  // TimeoutError => timeout
+  const timeoutRes = await fetcher.checkExternalGameHealth({
+    url: 'https://slow.example.com/',
+    dnsLookupImpl: publicDns,
+    fetchImpl: async () => {
+      const err = new Error('The operation was aborted due to timeout');
+      err.name = 'TimeoutError';
+      throw err;
+    },
+  });
+  assert.equal(timeoutRes.healthStatus, 'timeout');
+
+  // Private IP => broken (blocked)
+  const ssrfRes = await fetcher.checkExternalGameHealth({
+    url: 'https://internal.example.com/',
+    dnsLookupImpl: async () => [{ address: '127.0.0.1', family: 4 }],
+    fetchImpl: async () => new Response('ok', { status: 200 }),
+  });
+  assert.equal(ssrfRes.healthStatus, 'broken');
+  assert.match(ssrfRes.healthError, /private|blocked/i);
+});

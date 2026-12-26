@@ -267,6 +267,48 @@ test('full lifecycle: health, games, async submission + email, admin login/CSRF,
       const hiddenJson = await hideHero.json();
       assert.equal(hiddenJson.game.heroSlot, 0);
       assert.equal(hiddenJson.game.title, '梦想坦克世界');
+
+      // 15. Setting heroSlot without heroImageUrl returns 400; with heroImageUrl returns 200
+      const noHeroImg = await fetch(`${baseUrl}/api/admin/games/decibel-zoo`, {
+        method: 'PATCH',
+        headers: adminHeaders,
+        body: JSON.stringify({ heroSlot: 1 }),
+      });
+      assert.equal(noHeroImg.status, 400);
+      const noHeroErr = await noHeroImg.json();
+      assert.match(noHeroErr.error, /主推图片/);
+
+      const withHeroImg = await fetch(`${baseUrl}/api/admin/games/decibel-zoo`, {
+        method: 'PATCH',
+        headers: adminHeaders,
+        body: JSON.stringify({ heroSlot: 1, heroImageUrl: uploadJson.url }),
+      });
+      assert.equal(withHeroImg.status, 200);
+      const withHeroBody = await withHeroImg.json();
+      assert.equal(withHeroBody.game.heroSlot, 1);
+      assert.equal(withHeroBody.game.heroImageUrl, uploadJson.url);
+
+      // 16. External game link health probe (single + batch)
+      const checkOne = await fetch(`${baseUrl}/api/admin/games/skywhale/check-health`, {
+        method: 'POST',
+        headers: adminHeaders,
+        body: JSON.stringify({}),
+      });
+      assert.equal(checkOne.status, 200);
+      const checkOneJson = await checkOne.json();
+      assert.equal(checkOneJson.game.healthStatus, 'broken');
+      assert.equal(checkOneJson.game.healthHttpCode, 404);
+
+      const checkAll = await fetch(`${baseUrl}/api/admin/games/check-health`, {
+        method: 'POST',
+        headers: adminHeaders,
+        body: JSON.stringify({}),
+      });
+      assert.equal(checkAll.status, 200);
+      const checkAllJson = await checkAll.json();
+      assert.ok(checkAllJson.checkedCount >= 5);
+      const approvedChecked = checkAllJson.games.find((g) => g.id === approved.game.id);
+      assert.equal(approvedChecked.healthStatus, 'ok');
     },
   );
 });

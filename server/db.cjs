@@ -93,11 +93,16 @@ function rowToGame(row) {
     posterSubtitle: row.poster_subtitle,
     badgeLabel: row.badge_label,
     screenshotUrl: row.screenshot_url || '',
+    heroImageUrl: row.hero_image_url || '',
     externalUrl: row.external_url ?? null,
     launchMode: row.launch_mode ?? null,
     status: row.status,
     heroSlot: Number(row.hero_slot || 0),
     sortOrder: Number(row.sort_order || 0),
+    healthStatus: row.health_status || 'unchecked',
+    healthHttpCode: row.health_http_code !== null && row.health_http_code !== undefined ? Number(row.health_http_code) : null,
+    healthError: row.health_error ?? null,
+    healthCheckedAt: row.health_checked_at ?? null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -190,11 +195,16 @@ function openDatabase(dbPath) {
       poster_subtitle TEXT NOT NULL DEFAULT '',
       badge_label TEXT NOT NULL DEFAULT '新游',
       screenshot_url TEXT NOT NULL DEFAULT '',
+      hero_image_url TEXT NOT NULL DEFAULT '',
       external_url TEXT,
       launch_mode TEXT CHECK(launch_mode IS NULL OR launch_mode IN ('iframe', 'new-tab')),
       status TEXT NOT NULL DEFAULT 'published' CHECK(status IN ('published', 'hidden')),
       hero_slot INTEGER NOT NULL DEFAULT 0 CHECK(hero_slot IN (0, 1, 2)),
       sort_order INTEGER NOT NULL DEFAULT 100,
+      health_status TEXT NOT NULL DEFAULT 'unchecked' CHECK(health_status IN ('unchecked', 'ok', 'broken', 'timeout')),
+      health_http_code INTEGER,
+      health_error TEXT,
+      health_checked_at TEXT,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
     );
@@ -234,6 +244,27 @@ function openDatabase(dbPath) {
     CREATE INDEX IF NOT EXISTS idx_submissions_fetch_status ON submissions(fetch_status);
   `);
 
+  // Idempotent column migrations for existing live databases
+  const cols = new Set(db.prepare('PRAGMA table_info(games)').all().map((r) => r.name));
+  if (!cols.has('hero_image_url')) {
+    db.exec("ALTER TABLE games ADD COLUMN hero_image_url TEXT NOT NULL DEFAULT ''");
+    db.exec(
+      "UPDATE games SET hero_image_url = screenshot_url WHERE hero_slot IN (1, 2) AND hero_image_url = '' AND screenshot_url != ''",
+    );
+  }
+  if (!cols.has('health_status')) {
+    db.exec("ALTER TABLE games ADD COLUMN health_status TEXT NOT NULL DEFAULT 'unchecked'");
+  }
+  if (!cols.has('health_http_code')) {
+    db.exec('ALTER TABLE games ADD COLUMN health_http_code INTEGER');
+  }
+  if (!cols.has('health_error')) {
+    db.exec('ALTER TABLE games ADD COLUMN health_error TEXT');
+  }
+  if (!cols.has('health_checked_at')) {
+    db.exec('ALTER TABLE games ADD COLUMN health_checked_at TEXT');
+  }
+
   return db;
 }
 
@@ -251,20 +282,27 @@ function seedInitialGames(db) {
       hero_subhead, hero_description, summary,
       categories_json, highlights_json, players_label, control_label, cta_label,
       accent_tone, poster_tone, poster_title, poster_subtitle, badge_label,
-      screenshot_url, external_url, launch_mode, status, hero_slot, sort_order,
+      screenshot_url, hero_image_url, external_url, launch_mode, status, hero_slot, sort_order,
       created_at, updated_at
     ) VALUES (
       ?, ?, ?, ?, ?, ?,
       ?, ?, ?,
       ?, ?, ?, ?, ?,
       ?, ?, ?, ?, ?,
-      ?, ?, ?, ?, ?, ?,
+      ?, ?, ?, ?, ?, ?, ?,
       ?, ?
     )
   `);
 
   runTx(db, () => {
     for (const g of seedItems) {
+      const heroSlot = sanitizeHeroSlot(g.heroSlot);
+      const heroImageUrl =
+        g.heroImageUrl !== undefined
+          ? String(g.heroImageUrl || '')
+          : heroSlot > 0
+            ? String(g.screenshotUrl || '')
+            : '';
       insert.run(
         g.id,
         g.kind,
@@ -286,10 +324,11 @@ function seedInitialGames(db) {
         g.posterSubtitle,
         g.badgeLabel,
         g.screenshotUrl || '',
+        heroImageUrl,
         g.externalUrl ?? null,
         g.launchMode ?? null,
         g.status || 'published',
-        sanitizeHeroSlot(g.heroSlot),
+        heroSlot,
         Number(g.sortOrder || 100),
         ts,
         ts,
@@ -423,6 +462,10 @@ function buildGameRecord(input, existing = null) {
       input.screenshotUrl !== undefined
         ? String(input.screenshotUrl || '').trim().slice(0, 500)
         : existing?.screenshotUrl || '',
+    heroImageUrl:
+      input.heroImageUrl !== undefined
+        ? String(input.heroImageUrl || '').trim().slice(0, 500)
+        : existing?.heroImageUrl || '',
     externalUrl:
       (existing?.kind || input.kind) === 'builtin'
         ? null
@@ -444,11 +487,22 @@ function buildGameRecord(input, existing = null) {
   };
 }
 
+function assertHeroImageRequirement(rec) {
+  if ((rec.heroSlot === 1 || rec.heroSlot === 2) && !String(rec.heroImageUrl || '').trim()) {
+    const err = new Error('设置主推位前必须先上传主推图片');
+    err.code = 'HERO_IMAGE_REQUIRED';
+    throw err;
+  }
+}
+
 function createGame(db, data) {
   const rec = buildGameRecord(data);
   if (rec.kind === 'external' && !rec.externalUrl) {
-    throw new Error('External game requires externalUrl');
+    const err = new Error('External game requires externalUrl');
+    err.code = 'INVALID_EXTERNAL_URL';
+    throw err;
   }
+  assertHeroImageRequirement(rec);
   const ts = nowIso();
   const sortOrder = rec.sortOrder !== null ? rec.sortOrder : nextSortOrder(db);
 
@@ -460,14 +514,14 @@ function createGame(db, data) {
         hero_subhead, hero_description, summary,
         categories_json, highlights_json, players_label, control_label, cta_label,
         accent_tone, poster_tone, poster_title, poster_subtitle, badge_label,
-        screenshot_url, external_url, launch_mode, status, hero_slot, sort_order,
+        screenshot_url, hero_image_url, external_url, launch_mode, status, hero_slot, sort_order,
         created_at, updated_at
       ) VALUES (
         ?, ?, ?, ?, ?, ?,
         ?, ?, ?,
         ?, ?, ?, ?, ?,
         ?, ?, ?, ?, ?,
-        ?, ?, ?, ?, ?, ?,
+        ?, ?, ?, ?, ?, ?, ?,
         ?, ?
       )
     `).run(
@@ -491,6 +545,7 @@ function createGame(db, data) {
       rec.posterSubtitle,
       rec.badgeLabel,
       rec.screenshotUrl,
+      rec.heroImageUrl,
       rec.externalUrl,
       rec.launchMode,
       rec.status,
@@ -513,6 +568,7 @@ function updateGame(db, id, patch) {
     err.code = 'INVALID_EXTERNAL_URL';
     throw err;
   }
+  assertHeroImageRequirement(rec);
   const ts = nowIso();
 
   runTx(db, () => {
@@ -523,7 +579,7 @@ function updateGame(db, id, patch) {
         hero_subhead = ?, hero_description = ?, summary = ?,
         categories_json = ?, highlights_json = ?, players_label = ?, control_label = ?, cta_label = ?,
         accent_tone = ?, poster_tone = ?, poster_title = ?, poster_subtitle = ?, badge_label = ?,
-        screenshot_url = ?, external_url = ?, launch_mode = ?, status = ?, hero_slot = ?, sort_order = ?,
+        screenshot_url = ?, hero_image_url = ?, external_url = ?, launch_mode = ?, status = ?, hero_slot = ?, sort_order = ?,
         updated_at = ?
       WHERE id = ?
     `).run(
@@ -545,6 +601,7 @@ function updateGame(db, id, patch) {
       rec.posterSubtitle,
       rec.badgeLabel,
       rec.screenshotUrl,
+      rec.heroImageUrl,
       rec.externalUrl,
       rec.launchMode,
       rec.status,
@@ -555,6 +612,27 @@ function updateGame(db, id, patch) {
     );
   });
 
+  return getGameById(db, existing.id);
+}
+
+function updateGameHealth(db, id, { healthStatus, healthHttpCode = null, healthError = null, healthCheckedAt = nowIso() }) {
+  const existing = getGameById(db, id);
+  if (!existing) return null;
+  const status =
+    healthStatus === 'ok' || healthStatus === 'broken' || healthStatus === 'timeout'
+      ? healthStatus
+      : 'unchecked';
+  db.prepare(`
+    UPDATE games
+    SET health_status = ?, health_http_code = ?, health_error = ?, health_checked_at = ?
+    WHERE id = ?
+  `).run(
+    status,
+    healthHttpCode !== null && healthHttpCode !== undefined ? Number(healthHttpCode) : null,
+    healthError ? String(healthError).slice(0, 200) : null,
+    String(healthCheckedAt),
+    existing.id,
+  );
   return getGameById(db, existing.id);
 }
 
@@ -737,8 +815,11 @@ function approveSubmissionTx(db, id, overrides = {}) {
         overrides.screenshotUrl !== undefined
           ? overrides.screenshotUrl
           : sub.fetchedCoverUrl || '',
+      heroImageUrl: overrides.heroImageUrl !== undefined ? overrides.heroImageUrl : '',
       status: 'published',
     });
+
+    assertHeroImageRequirement(rec);
 
     const ts = nowIso();
     const sortOrder = rec.sortOrder !== null ? rec.sortOrder : nextSortOrder(db);
@@ -750,14 +831,14 @@ function approveSubmissionTx(db, id, overrides = {}) {
         hero_subhead, hero_description, summary,
         categories_json, highlights_json, players_label, control_label, cta_label,
         accent_tone, poster_tone, poster_title, poster_subtitle, badge_label,
-        screenshot_url, external_url, launch_mode, status, hero_slot, sort_order,
+        screenshot_url, hero_image_url, external_url, launch_mode, status, hero_slot, sort_order,
         created_at, updated_at
       ) VALUES (
         ?, ?, ?, ?, ?, ?,
         ?, ?, ?,
         ?, ?, ?, ?, ?,
         ?, ?, ?, ?, ?,
-        ?, ?, ?, ?, ?, ?,
+        ?, ?, ?, ?, ?, ?, ?,
         ?, ?
       )
     `).run(
@@ -781,6 +862,7 @@ function approveSubmissionTx(db, id, overrides = {}) {
       rec.posterSubtitle,
       rec.badgeLabel,
       rec.screenshotUrl,
+      rec.heroImageUrl,
       rec.externalUrl,
       rec.launchMode,
       rec.status,
@@ -889,6 +971,7 @@ module.exports = {
   getGameById,
   createGame,
   updateGame,
+  updateGameHealth,
   reorderGames,
   deleteGame,
   findDuplicateByNormalizedUrl,

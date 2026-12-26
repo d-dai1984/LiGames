@@ -37,11 +37,16 @@ export interface AdminGame {
   posterSubtitle: string;
   badgeLabel: string;
   screenshotUrl: string;
+  heroImageUrl: string;
   externalUrl: string | null;
   launchMode: 'iframe' | 'new-tab' | null;
   status: 'published' | 'hidden';
   heroSlot: number;
   sortOrder: number;
+  healthStatus: 'unchecked' | 'ok' | 'broken' | 'timeout';
+  healthHttpCode: number | null;
+  healthError: string | null;
+  healthCheckedAt: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -238,6 +243,33 @@ export function deleteAdminGame(
   return requestJson<{ ok: boolean }>(
     `/api/admin/games/${encodeURIComponent(id)}`,
     { method: 'DELETE' },
+    fetchImpl,
+  );
+}
+
+export function checkAllExternalGamesHealth(
+  fetchImpl: typeof fetch = globalThis.fetch,
+) {
+  return requestJson<{
+    ok: boolean;
+    checkedCount: number;
+    brokenCount: number;
+    timeoutCount: number;
+    games: AdminGame[];
+  }>(
+    '/api/admin/games/check-health',
+    { method: 'POST', body: JSON.stringify({}) },
+    fetchImpl,
+  );
+}
+
+export function checkSingleExternalGameHealth(
+  id: string,
+  fetchImpl: typeof fetch = globalThis.fetch,
+) {
+  return requestJson<{ ok: boolean; game: AdminGame }>(
+    `/api/admin/games/${encodeURIComponent(id)}/check-health`,
+    { method: 'POST', body: JSON.stringify({}) },
     fetchImpl,
   );
 }

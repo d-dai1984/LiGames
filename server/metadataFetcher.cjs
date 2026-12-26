@@ -499,6 +499,7 @@ async function cancelBodyQuietly(res) {
 async function safeFetchPublic(
   url,
   {
+    method = 'GET',
     fetchImpl = null,
     dnsLookupImpl = null,
     timeoutMs = 4000,
@@ -528,7 +529,7 @@ async function safeFetchPublic(
 
     if (fetchImpl) {
       const res = await fetchImpl(currentUrl, {
-        method: 'GET',
+        method,
         redirect: 'manual',
         signal: AbortSignal.timeout(timeoutMs),
         headers: reqHeaders,
@@ -536,10 +537,7 @@ async function safeFetchPublic(
       status = res.status;
       ok = res.ok;
       resHeaders = res.headers;
-      if (status >= 300 && status < 400) {
-        await cancelBodyQuietly(res);
-        buffer = Buffer.alloc(0);
-      } else if (!ok) {
+      if (method === 'HEAD' || (status >= 300 && status < 400) || !ok) {
         await cancelBodyQuietly(res);
         buffer = Buffer.alloc(0);
       } else {
@@ -548,11 +546,11 @@ async function safeFetchPublic(
     } else {
       const resp = await pinnedRequest({
         url: currentUrl,
-        method: 'GET',
+        method,
         headers: reqHeaders,
         pinnedRecord: records[0],
         timeoutMs,
-        maxBytes,
+        maxBytes: method === 'HEAD' ? 0 : maxBytes,
       });
       status = resp.status;
       ok = resp.ok;
@@ -574,6 +572,57 @@ async function safeFetchPublic(
   }
 
   throw new Error('Too many redirects');
+}
+
+async function checkExternalGameHealth({
+  url,
+  fetchImpl = null,
+  dnsLookupImpl = null,
+  timeoutMs = 5000,
+}) {
+  const checkedAt = new Date().toISOString();
+  try {
+    let res = await safeFetchPublic(url, {
+      method: 'HEAD',
+      fetchImpl,
+      dnsLookupImpl,
+      timeoutMs,
+      maxBytes: 0,
+    });
+    // Many static hosts / CDNs reject HEAD with 405/501/403 — retry with lightweight GET
+    if (res.status === 405 || res.status === 501 || res.status === 403) {
+      res = await safeFetchPublic(url, {
+        method: 'GET',
+        fetchImpl,
+        dnsLookupImpl,
+        timeoutMs,
+        maxBytes: 4096,
+      });
+    }
+    if (res.ok) {
+      return {
+        healthStatus: 'ok',
+        healthHttpCode: res.status,
+        healthError: null,
+        healthCheckedAt: checkedAt,
+      };
+    }
+    return {
+      healthStatus: 'broken',
+      healthHttpCode: res.status,
+      healthError: `HTTP ${res.status}`,
+      healthCheckedAt: checkedAt,
+    };
+  } catch (err) {
+    const msg = String(err?.cause?.message || err?.message || err).slice(0, 180);
+    const isTimeout = err?.name === 'TimeoutError' || /timeout|aborted/i.test(msg);
+    return {
+      healthStatus: isTimeout ? 'timeout' : 'broken',
+      healthHttpCode: null,
+      healthError: msg,
+      healthCheckedAt: checkedAt,
+    };
+  }
 }
 
 async function tryDownloadCoverCandidate(imgUrl, { coversDir, fetchImpl, dnsLookupImpl, timeoutMs = 3000 }) {
@@ -766,4 +815,5 @@ module.exports = {
   parseHtmlMetadata,
   saveUploadedCover,
   fetchSubmissionMetadata,
+  checkExternalGameHealth,
 };

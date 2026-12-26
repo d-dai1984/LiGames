@@ -268,6 +268,7 @@ function createAppServer({
   fetchImpl = null,
   dnsLookupImpl = null,
   smtpImpl = mailerMod.sendSmtpTlsMail,
+  healthSweepIntervalMs = 0,
 } = {}) {
   const db = dbMod.openDatabase(dbPath);
   dbMod.seedInitialGames(db);
@@ -277,6 +278,51 @@ function createAppServer({
   const submitIpLimiter = authMod.createRateLimiter({ windowMs: 60 * 1000, max: 5 });
   const submitGlobalLimiter = authMod.createRateLimiter({ windowMs: 60 * 1000, max: 30 });
   const loginFailLimiter = authMod.createRateLimiter({ windowMs: 15 * 60 * 1000, max: 5 });
+
+  async function checkSingleExternalGame(game) {
+    const result = await fetcherMod.checkExternalGameHealth({
+      url: game.externalUrl,
+      fetchImpl,
+      dnsLookupImpl,
+      timeoutMs: 5000,
+    });
+    return dbMod.updateGameHealth(db, game.id, result);
+  }
+
+  async function checkAllExternalGames({ publishedOnly = false } = {}) {
+    const list = dbMod
+      .listGames(db, { includeHidden: !publishedOnly })
+      .filter((g) => g.kind === 'external' && g.externalUrl);
+    const concurrency = 3;
+    let cursor = 0;
+    async function runSlot() {
+      while (cursor < list.length) {
+        const g = list[cursor];
+        cursor += 1;
+        await checkSingleExternalGame(g);
+      }
+    }
+    await Promise.all(Array.from({ length: Math.min(concurrency, list.length) }, () => runSlot()));
+    const allGames = dbMod.listGames(db, { includeHidden: true });
+    return {
+      checkedCount: list.length,
+      brokenCount: allGames.filter((g) => g.kind === 'external' && g.healthStatus === 'broken').length,
+      timeoutCount: allGames.filter((g) => g.kind === 'external' && g.healthStatus === 'timeout').length,
+      games: allGames,
+    };
+  }
+
+  let healthSweepTimer = null;
+  if (healthSweepIntervalMs > 0) {
+    healthSweepTimer = setInterval(() => {
+      checkAllExternalGames({ publishedOnly: true }).catch((err) => {
+        console.error('[health-sweep] failed:', err);
+      });
+    }, healthSweepIntervalMs);
+    if (typeof healthSweepTimer.unref === 'function') {
+      healthSweepTimer.unref();
+    }
+  }
 
   const worker = createSubmissionWorker({
     db,
@@ -539,12 +585,43 @@ function createAppServer({
         if (!norm) {
           return sendJson(res, 400, { ok: false, error: '请输入有效的公网游戏网址' });
         }
-        const game = dbMod.createGame(db, {
-          ...body,
-          kind: 'external',
-          externalUrl: norm,
-        });
-        return sendJson(res, 201, { ok: true, game });
+        try {
+          const game = dbMod.createGame(db, {
+            ...body,
+            kind: 'external',
+            externalUrl: norm,
+          });
+          return sendJson(res, 201, { ok: true, game });
+        } catch (err) {
+          if (err.code === 'HERO_IMAGE_REQUIRED' || err.code === 'INVALID_EXTERNAL_URL') {
+            return sendJson(res, 400, { ok: false, error: err.message });
+          }
+          throw err;
+        }
+      }
+
+      if (method === 'POST' && pathname === '/api/admin/games/check-health') {
+        const summary = await checkAllExternalGames({ publishedOnly: false });
+        return sendJson(res, 200, { ok: true, ...summary });
+      }
+
+      const gameHealthMatch = pathname.match(/^\/api\/admin\/games\/([^/]+)\/check-health$/);
+      if (method === 'POST' && gameHealthMatch) {
+        let gameId;
+        try {
+          gameId = decodeURIComponent(gameHealthMatch[1]);
+        } catch {
+          return sendJson(res, 400, { ok: false, error: '无效的游戏 ID' });
+        }
+        const game = dbMod.getGameById(db, gameId);
+        if (!game) {
+          return sendJson(res, 404, { ok: false, error: '游戏不存在' });
+        }
+        if (game.kind !== 'external' || !game.externalUrl) {
+          return sendJson(res, 400, { ok: false, error: '仅外链游戏支持可访问性探测' });
+        }
+        const updated = await checkSingleExternalGame(game);
+        return sendJson(res, 200, { ok: true, game: updated });
       }
 
       if (method === 'PUT' && pathname === '/api/admin/games/reorder') {
@@ -578,8 +655,15 @@ function createAppServer({
             }
             patch.externalUrl = norm;
           }
-          const updated = dbMod.updateGame(db, gameId, patch);
-          return sendJson(res, 200, { ok: true, game: updated });
+          try {
+            const updated = dbMod.updateGame(db, gameId, patch);
+            return sendJson(res, 200, { ok: true, game: updated });
+          } catch (err) {
+            if (err.code === 'HERO_IMAGE_REQUIRED' || err.code === 'INVALID_EXTERNAL_URL') {
+              return sendJson(res, 400, { ok: false, error: err.message });
+            }
+            throw err;
+          }
         }
         if (method === 'DELETE') {
           try {
@@ -725,6 +809,10 @@ function createAppServer({
   });
 
   async function close() {
+    if (healthSweepTimer) {
+      clearInterval(healthSweepTimer);
+      healthSweepTimer = null;
+    }
     await new Promise((resolve) => server.close(resolve));
     await worker.stopAndAwait(5000);
     try {
@@ -736,7 +824,9 @@ function createAppServer({
 }
 
 if (require.main === module) {
-  const app = createAppServer();
+  const app = createAppServer({
+    healthSweepIntervalMs: 6 * 60 * 60 * 1000,
+  });
   const port = process.env.PORT ? Number(process.env.PORT) : null;
   const onReady = () => {
     const mode = port ? `127.0.0.1:${port}` : 'fd:3';

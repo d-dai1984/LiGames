@@ -54,12 +54,44 @@ test('deleteGame blocks deleting builtin games and deletes external games', () =
   });
 });
 
-test('heroSlot assignment enforces uniqueness for slots 1 and 2 and reorderGames updates order', () => {
+test('heroSlot assignment enforces uniqueness for slots 1 and 2, requires heroImageUrl, and reorderGames updates order', () => {
   withTempDb((db) => {
     dbMod.seedInitialGames(db);
-    dbMod.updateGame(db, 'decibel-zoo', { heroSlot: 1 });
+    assert.equal(dbMod.getGameById(db, 'tank-battle').heroImageUrl, './covers/tank-battle.jpg');
+    assert.equal(dbMod.getGameById(db, 'angry-lizi').heroImageUrl, './covers/angry-lizi.jpg');
+    assert.equal(dbMod.getGameById(db, 'decibel-zoo').heroImageUrl, '');
+
+    // Promoting a game without heroImageUrl must fail
+    assert.throws(
+      () => dbMod.updateGame(db, 'decibel-zoo', { heroSlot: 1 }),
+      /主推图片|heroImageUrl/i,
+    );
+
+    // Clearing heroImageUrl on an active hero game must fail
+    assert.throws(
+      () => dbMod.updateGame(db, 'tank-battle', { heroImageUrl: '' }),
+      /主推图片|heroImageUrl/i,
+    );
+
+    // Promoting WITH heroImageUrl succeeds and clears previous slot 1
+    dbMod.updateGame(db, 'decibel-zoo', {
+      heroSlot: 1,
+      heroImageUrl: './covers/hero-decibel.jpg',
+    });
     assert.equal(dbMod.getGameById(db, 'decibel-zoo').heroSlot, 1);
+    assert.equal(dbMod.getGameById(db, 'decibel-zoo').heroImageUrl, './covers/hero-decibel.jpg');
     assert.equal(dbMod.getGameById(db, 'tank-battle').heroSlot, 0);
+
+    // Updating link health status persists on games
+    const checked = dbMod.updateGameHealth(db, 'skywhale', {
+      healthStatus: 'broken',
+      healthHttpCode: 404,
+      healthError: 'HTTP 404',
+      healthCheckedAt: '2026-12-27T01:30:00.000Z',
+    });
+    assert.equal(checked.healthStatus, 'broken');
+    assert.equal(checked.healthHttpCode, 404);
+    assert.equal(checked.healthError, 'HTTP 404');
 
     dbMod.reorderGames(db, ['voice-jump', 'decibel-zoo', 'tank-battle']);
     const ordered = dbMod.listGames(db, { includeHidden: true });
@@ -101,12 +133,22 @@ test('submissions duplicate check, pending fetch query, reject, and transactiona
       fetchStatus: 'ok',
     });
 
+    assert.throws(
+      () =>
+        dbMod.approveSubmissionTx(db, created.id, {
+          title: '太空射击 Pro',
+          heroSlot: 2,
+        }),
+      /主推图片|heroImageUrl/i,
+    );
+
     const approved = dbMod.approveSubmissionTx(db, created.id, {
       title: '太空射击 Pro',
       categories: ['arcade'],
       badgeLabel: '新游',
       posterTone: 'cyan',
       heroSlot: 2,
+      heroImageUrl: './covers/hero-space.jpg',
     });
     assert.equal(approved.game.title, '太空射击 Pro');
     assert.equal(approved.game.kind, 'external');

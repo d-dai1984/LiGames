@@ -436,13 +436,14 @@ export function GameHubApp() {
                       )}
                     </div>
                     <div className="arcade-hero-shot-wrap">
-                      {meta.screenshotUrl && !failedCovers[game.id] ? (
+                      {(meta.heroImageUrl || meta.screenshotUrl) &&
+                      !failedCovers[`${game.id}:hero`] ? (
                         <img
                           className="arcade-hero-shot"
-                          src={meta.screenshotUrl}
+                          src={meta.heroImageUrl || meta.screenshotUrl}
                           alt={`${game.title} 实机游戏画面`}
                           loading="eager"
-                          onError={() => markCoverFailed(game.id)}
+                          onError={() => markCoverFailed(`${game.id}:hero`)}
                         />
                       ) : (
                         <div

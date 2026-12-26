@@ -129,10 +129,12 @@ describe('useGameCatalogStore', () => {
       posterSubtitle: '外链畅玩 ↗',
       badgeLabel: '新游',
       screenshotUrl: '',
+      heroImageUrl: './covers/hero-custom.jpg',
       externalUrl: 'https://nocover.example.com/',
       launchMode: 'new-tab',
     });
     expect(manifest.collectionMeta.screenshotUrl).toBe('');
+    expect(manifest.collectionMeta.heroImageUrl).toBe('./covers/hero-custom.jpg');
     expect(manifest.collectionMeta.external?.launchMode).toBe('new-tab');
   });
 });

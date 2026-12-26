@@ -3,6 +3,8 @@ import {
   adminLogin,
   adminLogout,
   approveAdminSubmission,
+  checkAllExternalGamesHealth,
+  checkSingleExternalGameHealth,
   createAdminGame,
   deleteAdminGame,
   extractImageFileFromClipboard,
@@ -47,9 +49,17 @@ interface CoverUploaderProps {
   value: string;
   onChange: (url: string) => void;
   onNotify: (tone: 'ok' | 'err', text: string) => void;
+  emptyLabel?: string;
+  uploadButtonLabel?: string;
 }
 
-function CoverUploader({ value, onChange, onNotify }: CoverUploaderProps) {
+function CoverUploader({
+  value,
+  onChange,
+  onNotify,
+  emptyLabel = '暂无封面（自动海报兜底）',
+  uploadButtonLabel = '上传封面',
+}: CoverUploaderProps) {
   const [uploading, setUploading] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -59,9 +69,9 @@ function CoverUploader({ value, onChange, onNotify }: CoverUploaderProps) {
     try {
       const res = await uploadCoverBinary(file);
       onChange(res.url);
-      onNotify('ok', '封面上传成功');
+      onNotify('ok', '图片上传成功');
     } catch (err) {
-      onNotify('err', err instanceof Error ? err.message : '封面上传失败');
+      onNotify('err', err instanceof Error ? err.message : '图片上传失败');
     } finally {
       setUploading(false);
     }
@@ -84,10 +94,10 @@ function CoverUploader({ value, onChange, onNotify }: CoverUploaderProps) {
         title="点击聚焦此处后按 Cmd+V / Ctrl+V 粘贴截图，或点下方按钮上传"
       >
         {value ? (
-          <img src={value} alt="封面预览" />
+          <img src={value} alt="图片预览" />
         ) : (
           <>
-            <span>暂无封面（自动海报兜底）</span>
+            <span>{emptyLabel}</span>
             <span>点此聚焦后按 Cmd+V 贴图</span>
           </>
         )}
@@ -110,7 +120,7 @@ function CoverUploader({ value, onChange, onNotify }: CoverUploaderProps) {
           disabled={uploading}
           onClick={() => inputRef.current?.click()}
         >
-          {uploading ? '上传中...' : '上传封面'}
+          {uploading ? '上传中...' : uploadButtonLabel}
         </button>
         {value && (
           <button
@@ -118,12 +128,47 @@ function CoverUploader({ value, onChange, onNotify }: CoverUploaderProps) {
             className="admin-btn admin-btn-sm"
             onClick={() => onChange('')}
           >
-            清空封面
+            清空图片
           </button>
         )}
       </div>
     </div>
   );
+}
+
+function renderHealthChip(game: AdminGame) {
+  if (game.kind !== 'external') return null;
+  if (game.healthStatus === 'ok') {
+    return (
+      <span
+        className="admin-chip admin-health-ok"
+        title={game.healthCheckedAt ? `上次探测：${new Date(game.healthCheckedAt).toLocaleString()}` : undefined}
+      >
+        可访问{game.healthHttpCode ? ` (${game.healthHttpCode})` : ''}
+      </span>
+    );
+  }
+  if (game.healthStatus === 'broken') {
+    return (
+      <span
+        className="admin-chip admin-health-broken"
+        title={game.healthError || '外链无法访问'}
+      >
+        链接失效{game.healthHttpCode ? ` (${game.healthHttpCode})` : ''}
+      </span>
+    );
+  }
+  if (game.healthStatus === 'timeout') {
+    return (
+      <span
+        className="admin-chip admin-health-timeout"
+        title="服务器探测超时（注：部署在同一主机的域名如 tank.divis.vip 可能受回环限制显示超时，请结合实际打开情况判断）"
+      >
+        探测超时
+      </span>
+    );
+  }
+  return <span className="admin-chip admin-health-unchecked">未探测</span>;
 }
 
 interface SubmissionDraft {
@@ -135,6 +180,7 @@ interface SubmissionDraft {
   badgeLabel: string;
   posterTone: string;
   screenshotUrl: string;
+  heroImageUrl: string;
   heroSlot: number;
 }
 
@@ -152,6 +198,7 @@ function buildSubmissionDraft(sub: AdminSubmission): SubmissionDraft {
     badgeLabel: '新游',
     posterTone: 'indigo',
     screenshotUrl: sub.fetchedCoverUrl || '',
+    heroImageUrl: '',
     heroSlot: 0,
   };
 }
@@ -172,7 +219,11 @@ export function AdminApp() {
   const [busySubId, setBusySubId] = useState<number | null>(null);
 
   const [games, setGames] = useState<AdminGame[]>([]);
+  const [gamesFilter, setGamesFilter] = useState<'all' | 'unhealthy'>('all');
+  const [checkingAllHealth, setCheckingAllHealth] = useState(false);
+  const [checkingGameId, setCheckingGameId] = useState<string | null>(null);
   const [editingGame, setEditingGame] = useState<AdminGame | null>(null);
+  const [editingHeroHint, setEditingHeroHint] = useState<string | null>(null);
   const [addingGame, setAddingGame] = useState(false);
   const [newGameForm, setNewGameForm] = useState({
     title: '',
@@ -184,6 +235,7 @@ export function AdminApp() {
     badgeLabel: '新游',
     posterTone: 'indigo',
     screenshotUrl: '',
+    heroImageUrl: '',
     heroSlot: 0,
   });
 
@@ -319,6 +371,10 @@ export function AdminApp() {
 
   const handleApprove = async (sub: AdminSubmission) => {
     const draft = drafts[sub.id] || buildSubmissionDraft(sub);
+    if ((draft.heroSlot === 1 || draft.heroSlot === 2) && !draft.heroImageUrl.trim()) {
+      notify('err', '设置主推位前必须先上传主推图片');
+      return;
+    }
     setBusySubId(sub.id);
     try {
       await approveAdminSubmission(sub.id, {
@@ -333,6 +389,7 @@ export function AdminApp() {
         badgeLabel: draft.badgeLabel,
         posterTone: draft.posterTone,
         screenshotUrl: draft.screenshotUrl,
+        heroImageUrl: draft.heroImageUrl,
         heroSlot: draft.heroSlot,
       });
       notify('ok', `《${draft.title}》已审核通过并上架`);
@@ -385,6 +442,65 @@ export function AdminApp() {
     }
   };
 
+  const handleToggleHeroQuick = (game: AdminGame, targetSlot: 1 | 2) => {
+    if (game.heroSlot === targetSlot) {
+      void handleQuickPatchGame(
+        game,
+        { heroSlot: 0 },
+        targetSlot === 1 ? '已取消左主推' : '已取消右主推',
+      );
+      return;
+    }
+    if (!game.heroImageUrl.trim()) {
+      setEditingGame({ ...game, heroSlot: targetSlot });
+      setEditingHeroHint(
+        `要将《${game.title}》设为${targetSlot === 1 ? '左蓝主推' : '右橙主推'}，请先上传「主推图片」（必填）再点保存修改。`,
+      );
+      notify('err', '请先上传主推图片（必填）后再设置主推');
+      return;
+    }
+    void handleQuickPatchGame(
+      game,
+      { heroSlot: targetSlot },
+      targetSlot === 1 ? `已设《${game.title}》为左蓝主推` : `已设《${game.title}》为右橙主推`,
+    );
+  };
+
+  const handleCheckAllHealth = async () => {
+    setCheckingAllHealth(true);
+    try {
+      const res = await checkAllExternalGamesHealth();
+      setGames(res.games);
+      notify(
+        res.brokenCount > 0 ? 'err' : 'ok',
+        `已探测 ${res.checkedCount} 款外链游戏：失效 ${res.brokenCount} 款，超时 ${res.timeoutCount} 款`,
+      );
+    } catch (err) {
+      notify('err', err instanceof Error ? err.message : '批量探测失败');
+    } finally {
+      setCheckingAllHealth(false);
+    }
+  };
+
+  const handleCheckOneHealth = async (game: AdminGame) => {
+    setCheckingGameId(game.id);
+    try {
+      const res = await checkSingleExternalGameHealth(game.id);
+      setGames((prev) => prev.map((g) => (g.id === game.id ? res.game : g)));
+      const label =
+        res.game.healthStatus === 'ok'
+          ? '可正常访问'
+          : res.game.healthStatus === 'timeout'
+            ? '探测超时'
+            : `链接失效 (${res.game.healthError || '无法访问'})`;
+      notify(res.game.healthStatus === 'broken' ? 'err' : 'ok', `《${game.title}》${label}`);
+    } catch (err) {
+      notify('err', err instanceof Error ? err.message : '探测失败');
+    } finally {
+      setCheckingGameId(null);
+    }
+  };
+
   const handleDeleteGame = async (game: AdminGame) => {
     if (!window.confirm(`确定删除外链游戏《${game.title}》吗？`)) return;
     try {
@@ -399,6 +515,10 @@ export function AdminApp() {
   const handleSaveEditedGame = async (e: FormEvent) => {
     e.preventDefault();
     if (!editingGame) return;
+    if ((editingGame.heroSlot === 1 || editingGame.heroSlot === 2) && !editingGame.heroImageUrl.trim()) {
+      notify('err', '设置主推位前必须先上传主推图片');
+      return;
+    }
     try {
       await patchAdminGame(editingGame.id, {
         title: editingGame.title,
@@ -412,10 +532,13 @@ export function AdminApp() {
         badgeLabel: editingGame.badgeLabel,
         posterTone: editingGame.posterTone,
         screenshotUrl: editingGame.screenshotUrl,
+        heroImageUrl: editingGame.heroImageUrl,
+        heroSlot: editingGame.heroSlot,
         externalUrl: editingGame.kind === 'external' ? editingGame.externalUrl : undefined,
         launchMode: editingGame.kind === 'external' ? editingGame.launchMode : undefined,
       });
       setEditingGame(null);
+      setEditingHeroHint(null);
       await loadGames();
       notify('ok', '游戏信息已更新');
     } catch (err) {
@@ -425,6 +548,10 @@ export function AdminApp() {
 
   const handleCreateGame = async (e: FormEvent) => {
     e.preventDefault();
+    if ((newGameForm.heroSlot === 1 || newGameForm.heroSlot === 2) && !newGameForm.heroImageUrl.trim()) {
+      notify('err', '设置主推位前必须先上传主推图片');
+      return;
+    }
     try {
       await createAdminGame({
         ...newGameForm,
@@ -443,6 +570,7 @@ export function AdminApp() {
         badgeLabel: '新游',
         posterTone: 'indigo',
         screenshotUrl: '',
+        heroImageUrl: '',
         heroSlot: 0,
       });
       await loadGames();
@@ -776,11 +904,35 @@ export function AdminApp() {
                               }
                             >
                               <option value={0}>常规列表</option>
-                              <option value={1}>左蓝主推位</option>
-                              <option value={2}>右橙主推位</option>
+                              <option value={1}>左蓝主推位（需上传主推图）</option>
+                              <option value={2}>右橙主推位（需上传主推图）</option>
                             </select>
                           </div>
                         </div>
+
+                        {(draft.heroSlot === 1 || draft.heroSlot === 2) && (
+                          <div
+                            className={`admin-hero-upload-panel ${draft.heroImageUrl ? 'is-filled' : ''}`}
+                          >
+                            <div className="admin-hero-upload-grid">
+                              <CoverUploader
+                                value={draft.heroImageUrl}
+                                onChange={(url) => updateDraft(sub.id, { heroImageUrl: url })}
+                                onNotify={notify}
+                                emptyLabel="主推图片未上传（必填）"
+                                uploadButtonLabel="上传主推图片"
+                              />
+                              <div>
+                                <strong>
+                                  主推图片<span className="admin-required-mark">*</span>
+                                </strong>
+                                <p className="admin-muted" style={{ margin: '6px 0 0' }}>
+                                  已选择将此游戏设为顶部{draft.heroSlot === 1 ? '左蓝' : '右橙'}主推位，必须上传专用主推图片（建议 16:9 / 4:3 横图，支持点击上传或聚焦左侧虚线框按 Cmd+V 粘贴）。
+                                </p>
+                              </div>
+                            </div>
+                          </div>
+                        )}
 
                         <div className="admin-field">
                           <label>所属分类</label>
@@ -843,18 +995,71 @@ export function AdminApp() {
       )}
 
       {/* TAB 2: GAMES */}
-      {tab === 'games' && (
+      {tab === 'games' && (() => {
+        const brokenCount = games.filter((g) => g.kind === 'external' && g.healthStatus === 'broken').length;
+        const timeoutCount = games.filter((g) => g.kind === 'external' && g.healthStatus === 'timeout').length;
+        const unhealthyCount = brokenCount + timeoutCount;
+        const visibleGames =
+          gamesFilter === 'unhealthy'
+            ? games.filter(
+                (g) => g.kind === 'external' && (g.healthStatus === 'broken' || g.healthStatus === 'timeout'),
+              )
+            : games;
+
+        return (
         <section>
           <div className="admin-card-head">
-            <h2 className="admin-card-title">全部游戏（按前台展示顺序排列）</h2>
-            <button
-              type="button"
-              className="admin-btn admin-btn-primary"
-              onClick={() => setAddingGame((v) => !v)}
-            >
-              {addingGame ? '取消新增' : '+ 手动新增外链游戏'}
-            </button>
+            <div className="admin-chips">
+              <h2 className="admin-card-title">全部游戏（按前台展示顺序排列）</h2>
+              <button
+                type="button"
+                className={`admin-btn admin-btn-sm ${gamesFilter === 'all' ? 'admin-btn-primary' : ''}`}
+                onClick={() => setGamesFilter('all')}
+              >
+                全部 ({games.length})
+              </button>
+              <button
+                type="button"
+                className={`admin-btn admin-btn-sm ${gamesFilter === 'unhealthy' ? 'admin-btn-danger' : ''}`}
+                onClick={() => setGamesFilter('unhealthy')}
+              >
+                异常链接 ({unhealthyCount})
+              </button>
+            </div>
+            <div className="admin-chips">
+              <button
+                type="button"
+                className="admin-btn"
+                disabled={checkingAllHealth}
+                onClick={() => void handleCheckAllHealth()}
+              >
+                {checkingAllHealth ? '正在探测外链...' : '检测全部外链可访问性'}
+              </button>
+              <button
+                type="button"
+                className="admin-btn admin-btn-primary"
+                onClick={() => setAddingGame((v) => !v)}
+              >
+                {addingGame ? '取消新增' : '+ 手动新增外链游戏'}
+              </button>
+            </div>
           </div>
+
+          {brokenCount > 0 && (
+            <div className="admin-alert admin-alert-warn">
+              <span>
+                检测到 <strong>{brokenCount}</strong> 款外链游戏打不开（链接失效）
+                {timeoutCount > 0 ? `，另有 ${timeoutCount} 款探测超时` : ''}，建议及时核对或一键下架。
+              </span>
+              <button
+                type="button"
+                className="admin-btn admin-btn-sm admin-btn-danger"
+                onClick={() => setGamesFilter('unhealthy')}
+              >
+                只看异常游戏
+              </button>
+            </div>
+          )}
 
           {addingGame && (
             <form className="admin-card" onSubmit={(e) => void handleCreateGame(e)}>
@@ -891,7 +1096,7 @@ export function AdminApp() {
                       />
                     </div>
                   </div>
-                  <div className="admin-grid-2">
+                  <div className="admin-grid-3">
                     <div className="admin-field">
                       <label>副标题</label>
                       <input
@@ -918,7 +1123,44 @@ export function AdminApp() {
                         <option value="iframe">站内 iframe</option>
                       </select>
                     </div>
+                    <div className="admin-field">
+                      <label>顶部主推位</label>
+                      <select
+                        className="admin-select"
+                        value={newGameForm.heroSlot}
+                        onChange={(e) =>
+                          setNewGameForm((f) => ({ ...f, heroSlot: Number(e.target.value) }))
+                        }
+                      >
+                        <option value={0}>常规列表</option>
+                        <option value={1}>左蓝主推（必填主推图）</option>
+                        <option value={2}>右橙主推（必填主推图）</option>
+                      </select>
+                    </div>
                   </div>
+                  {(newGameForm.heroSlot === 1 || newGameForm.heroSlot === 2) && (
+                    <div
+                      className={`admin-hero-upload-panel ${newGameForm.heroImageUrl ? 'is-filled' : ''}`}
+                    >
+                      <div className="admin-hero-upload-grid">
+                        <CoverUploader
+                          value={newGameForm.heroImageUrl}
+                          onChange={(url) => setNewGameForm((f) => ({ ...f, heroImageUrl: url }))}
+                          onNotify={notify}
+                          emptyLabel="主推图片未上传（必填）"
+                          uploadButtonLabel="上传主推图片"
+                        />
+                        <div>
+                          <strong>
+                            主推图片<span className="admin-required-mark">*</span>
+                          </strong>
+                          <p className="admin-muted" style={{ margin: '6px 0 0' }}>
+                            设置主推位时必须上传主推图片，否则无法保存为主推。
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+                  )}
                   <div className="admin-field">
                     <label>一句话简介</label>
                     <input
@@ -942,11 +1184,19 @@ export function AdminApp() {
                 <button
                   type="button"
                   className="admin-btn admin-btn-sm"
-                  onClick={() => setEditingGame(null)}
+                  onClick={() => {
+                    setEditingGame(null);
+                    setEditingHeroHint(null);
+                  }}
                 >
                   关闭
                 </button>
               </div>
+              {editingHeroHint && (
+                <div className="admin-alert admin-alert-warn" style={{ marginBottom: 12 }}>
+                  <span>{editingHeroHint}</span>
+                </div>
+              )}
               <div className="admin-sub-layout">
                 <CoverUploader
                   value={editingGame.screenshotUrl}
@@ -978,7 +1228,7 @@ export function AdminApp() {
                       />
                     </div>
                   </div>
-                  <div className="admin-grid-2">
+                  <div className="admin-grid-3">
                     <div className="admin-field">
                       <label>海报副标题</label>
                       <input
@@ -1020,6 +1270,52 @@ export function AdminApp() {
                             </option>
                           ))}
                         </select>
+                      </div>
+                    </div>
+                    <div className="admin-field">
+                      <label>顶部主推位</label>
+                      <select
+                        className="admin-select"
+                        value={editingGame.heroSlot}
+                        onChange={(e) =>
+                          setEditingGame((g) =>
+                            g ? { ...g, heroSlot: Number(e.target.value) } : null,
+                          )
+                        }
+                      >
+                        <option value={0}>常规列表</option>
+                        <option value={1}>左蓝主推（必填主推图）</option>
+                        <option value={2}>右橙主推（必填主推图）</option>
+                      </select>
+                    </div>
+                  </div>
+                  <div
+                    className={`admin-hero-upload-panel ${editingGame.heroImageUrl ? 'is-filled' : ''}`}
+                  >
+                    <div className="admin-hero-upload-grid">
+                      <CoverUploader
+                        value={editingGame.heroImageUrl}
+                        onChange={(url) =>
+                          setEditingGame((g) => (g ? { ...g, heroImageUrl: url } : null))
+                        }
+                        onNotify={notify}
+                        emptyLabel={
+                          editingGame.heroSlot > 0
+                            ? '主推图片未上传（必填）'
+                            : '未上传主推图（设为主推时必填）'
+                        }
+                        uploadButtonLabel="上传主推图片"
+                      />
+                      <div>
+                        <strong>
+                          主推图片
+                          {editingGame.heroSlot > 0 && (
+                            <span className="admin-required-mark">* 必填</span>
+                          )}
+                        </strong>
+                        <p className="admin-muted" style={{ margin: '6px 0 0' }}>
+                          展示在首页顶部双主推横幅卡片中。只要将游戏设为左蓝或右橙主推，必须先上传主推图片（支持点击上传或聚焦左侧虚线框按 Cmd+V 粘贴截图）。
+                        </p>
                       </div>
                     </div>
                   </div>
@@ -1101,115 +1397,137 @@ export function AdminApp() {
           )}
 
           <div className="admin-card">
-            {games.map((game, idx) => (
-              <div key={game.id} className="admin-game-row">
-                <div className="admin-game-thumb">
-                  {game.screenshotUrl ? (
-                    <img src={game.screenshotUrl} alt={game.title} />
-                  ) : (
-                    <span>{game.posterTitle}</span>
-                  )}
-                </div>
-                <div>
-                  <div className="admin-chips" style={{ marginBottom: 4 }}>
-                    <strong>{game.title}</strong>
-                    <span className="admin-chip">
-                      {game.kind === 'builtin' ? '内置' : game.launchMode === 'iframe' ? '站内' : '外链'}
-                    </span>
-                    <span
-                      className={`admin-chip ${game.status === 'published' ? 'admin-chip-ok' : 'admin-chip-warn'}`}
-                    >
-                      {game.status === 'published' ? '已上架' : '已隐藏'}
-                    </span>
-                    {game.heroSlot === 1 && (
-                      <span className="admin-chip admin-chip-hero1">左蓝主推</span>
-                    )}
-                    {game.heroSlot === 2 && (
-                      <span className="admin-chip admin-chip-hero2">右橙主推</span>
-                    )}
+            {visibleGames.length === 0 ? (
+              <p className="admin-muted" style={{ margin: 0 }}>
+                当前筛选下没有异常链接游戏。
+              </p>
+            ) : (
+              visibleGames.map((game) => {
+                const realIdx = games.findIndex((g) => g.id === game.id);
+                return (
+                  <div key={game.id} className="admin-game-row">
+                    <div className="admin-game-thumb">
+                      {game.screenshotUrl ? (
+                        <img src={game.screenshotUrl} alt={game.title} />
+                      ) : (
+                        <span>{game.posterTitle}</span>
+                      )}
+                    </div>
+                    <div>
+                      <div className="admin-chips" style={{ marginBottom: 4 }}>
+                        <strong>{game.title}</strong>
+                        <span className="admin-chip">
+                          {game.kind === 'builtin'
+                            ? '内置'
+                            : game.launchMode === 'iframe'
+                              ? '站内'
+                              : '外链'}
+                        </span>
+                        <span
+                          className={`admin-chip ${game.status === 'published' ? 'admin-chip-ok' : 'admin-chip-warn'}`}
+                        >
+                          {game.status === 'published' ? '已上架' : '已隐藏'}
+                        </span>
+                        {renderHealthChip(game)}
+                        {game.heroSlot === 1 && (
+                          <span className="admin-chip admin-chip-hero1">左蓝主推</span>
+                        )}
+                        {game.heroSlot === 2 && (
+                          <span className="admin-chip admin-chip-hero2">右橙主推</span>
+                        )}
+                      </div>
+                      <div className="admin-muted">
+                        {game.externalUrl || '内置本地声控游戏组件'} · {game.posterSubtitle}
+                        {game.healthCheckedAt
+                          ? ` · 探测于 ${new Date(game.healthCheckedAt).toLocaleTimeString()}`
+                          : ''}
+                        {game.healthError && game.healthStatus !== 'ok'
+                          ? ` (${game.healthError})`
+                          : ''}
+                      </div>
+                    </div>
+                    <div className="admin-chips">
+                      <button
+                        type="button"
+                        className="admin-btn admin-btn-sm"
+                        disabled={realIdx <= 0}
+                        onClick={() => void handleMoveGame(realIdx, -1)}
+                      >
+                        ↑
+                      </button>
+                      <button
+                        type="button"
+                        className="admin-btn admin-btn-sm"
+                        disabled={realIdx < 0 || realIdx === games.length - 1}
+                        onClick={() => void handleMoveGame(realIdx, 1)}
+                      >
+                        ↓
+                      </button>
+                      {game.kind === 'external' && (
+                        <button
+                          type="button"
+                          className="admin-btn admin-btn-sm"
+                          disabled={checkingGameId === game.id}
+                          onClick={() => void handleCheckOneHealth(game)}
+                        >
+                          {checkingGameId === game.id ? '探测中...' : '探测'}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="admin-btn admin-btn-sm"
+                        onClick={() => handleToggleHeroQuick(game, 1)}
+                      >
+                        {game.heroSlot === 1 ? '取消左推' : '设左主推'}
+                      </button>
+                      <button
+                        type="button"
+                        className="admin-btn admin-btn-sm"
+                        onClick={() => handleToggleHeroQuick(game, 2)}
+                      >
+                        {game.heroSlot === 2 ? '取消右推' : '设右主推'}
+                      </button>
+                      <button
+                        type="button"
+                        className="admin-btn admin-btn-sm"
+                        onClick={() =>
+                          void handleQuickPatchGame(
+                            game,
+                            { status: game.status === 'published' ? 'hidden' : 'published' },
+                            game.status === 'published' ? '已下架隐藏' : '已重新上架',
+                          )
+                        }
+                      >
+                        {game.status === 'published' ? '下架' : '上架'}
+                      </button>
+                      <button
+                        type="button"
+                        className="admin-btn admin-btn-sm admin-btn-primary"
+                        onClick={() => {
+                          setEditingHeroHint(null);
+                          setEditingGame({ ...game });
+                        }}
+                      >
+                        编辑
+                      </button>
+                      {game.kind === 'external' && (
+                        <button
+                          type="button"
+                          className="admin-btn admin-btn-sm admin-btn-danger"
+                          onClick={() => void handleDeleteGame(game)}
+                        >
+                          删除
+                        </button>
+                      )}
+                    </div>
                   </div>
-                  <div className="admin-muted">
-                    {game.externalUrl || '内置本地声控游戏组件'} · {game.posterSubtitle}
-                  </div>
-                </div>
-                <div className="admin-chips">
-                  <button
-                    type="button"
-                    className="admin-btn admin-btn-sm"
-                    disabled={idx === 0}
-                    onClick={() => void handleMoveGame(idx, -1)}
-                  >
-                    ↑
-                  </button>
-                  <button
-                    type="button"
-                    className="admin-btn admin-btn-sm"
-                    disabled={idx === games.length - 1}
-                    onClick={() => void handleMoveGame(idx, 1)}
-                  >
-                    ↓
-                  </button>
-                  <button
-                    type="button"
-                    className="admin-btn admin-btn-sm"
-                    onClick={() =>
-                      void handleQuickPatchGame(
-                        game,
-                        { heroSlot: game.heroSlot === 1 ? 0 : 1 },
-                        game.heroSlot === 1 ? '已取消左主推' : `已设《${game.title}》为左蓝主推`,
-                      )
-                    }
-                  >
-                    {game.heroSlot === 1 ? '取消左推' : '设左主推'}
-                  </button>
-                  <button
-                    type="button"
-                    className="admin-btn admin-btn-sm"
-                    onClick={() =>
-                      void handleQuickPatchGame(
-                        game,
-                        { heroSlot: game.heroSlot === 2 ? 0 : 2 },
-                        game.heroSlot === 2 ? '已取消右主推' : `已设《${game.title}》为右橙主推`,
-                      )
-                    }
-                  >
-                    {game.heroSlot === 2 ? '取消右推' : '设右主推'}
-                  </button>
-                  <button
-                    type="button"
-                    className="admin-btn admin-btn-sm"
-                    onClick={() =>
-                      void handleQuickPatchGame(
-                        game,
-                        { status: game.status === 'published' ? 'hidden' : 'published' },
-                        game.status === 'published' ? '已下架隐藏' : '已重新上架',
-                      )
-                    }
-                  >
-                    {game.status === 'published' ? '下架' : '上架'}
-                  </button>
-                  <button
-                    type="button"
-                    className="admin-btn admin-btn-sm admin-btn-primary"
-                    onClick={() => setEditingGame({ ...game })}
-                  >
-                    编辑
-                  </button>
-                  {game.kind === 'external' && (
-                    <button
-                      type="button"
-                      className="admin-btn admin-btn-sm admin-btn-danger"
-                      onClick={() => void handleDeleteGame(game)}
-                    >
-                      删除
-                    </button>
-                  )}
-                </div>
-              </div>
-            ))}
+                );
+              })
+            )}
           </div>
         </section>
-      )}
+        );
+      })()}
 
       {/* TAB 3: SETTINGS */}
       {tab === 'settings' && settings && (

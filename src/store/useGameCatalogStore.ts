@@ -32,6 +32,7 @@ export interface ApiGameRecord {
   posterSubtitle: string;
   badgeLabel: string;
   screenshotUrl: string;
+  heroImageUrl?: string;
   externalUrl?: string | null;
   launchMode?: 'iframe' | 'new-tab' | null;
   status?: 'published' | 'hidden';
@@ -118,6 +119,7 @@ export function mapApiGameToManifest(
         (external?.launchMode === 'new-tab' ? '外链畅玩 ↗' : '点击开玩'),
       badgeLabel: record.badgeLabel || '新游',
       screenshotUrl: record.screenshotUrl || '',
+      heroImageUrl: record.heroImageUrl || undefined,
       external,
     },
     Component: isRealBuiltin ? builtinApp.Component : ExternalGameStage,
