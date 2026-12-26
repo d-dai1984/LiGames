@@ -37,6 +37,7 @@ export interface MiniGameCollectionMeta {
   ctaLabel: string;
   coverId:
     | 'decibel-zoo'
+    | 'voice-jump'
     | 'angry-lizi'
     | 'gesture-christmas-tree'
     | 'galaxy-particles'
@@ -53,6 +54,9 @@ export interface MiniGameCollectionMeta {
 }
 
 export type CockpitAppId =
+  | 'game-hub'
+  | 'decibel-zoo'
+  | 'voice-jump'
   | 'mic-verifier'
   | 'hardware-stage'
   | (string & {});

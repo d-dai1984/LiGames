@@ -496,3 +496,119 @@
   color: #3a2313;
   text-align: center;
 }
+
+
+/* ==========================================================================
+   Voice Jump Parkour Phone Handle Additions
+   ========================================================================== */
+
+.pm-vj-alert {
+  padding: 10px 14px;
+  border-radius: 18px;
+  background: #46405e;
+  border: 3px solid #ffd426;
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 900;
+  text-align: center;
+  box-shadow: 0 4px 0 #2e2940;
+}
+
+.pm-vj-epitaph {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 10px 14px;
+  border-radius: 18px;
+  background: #fff2cc;
+  border: 3px dashed #ff6b35;
+  color: #b43c12;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.pm-vj-epitaph strong {
+  font-size: 15px;
+  font-weight: 900;
+}
+
+.pm-vj-mute-btn {
+  min-height: 56px;
+  padding: 0 16px;
+  border-radius: 999px;
+  border: 3px solid #ffffff;
+  background: #fbf8ee;
+  color: #3a2313;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 900;
+  box-shadow: 0 4px 0 #dfd5b7;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.pm-vj-mute-btn.is-locked {
+  background: #64748b;
+  color: #ffffff;
+  box-shadow: 0 4px 0 #475569;
+}
+
+.pm-vj-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.pm-vj-chip {
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 2px solid #efe7cf;
+  background: #ffffff;
+  color: #3a2313;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 900;
+  cursor: pointer;
+}
+
+.pm-vj-chip.active {
+  background: #1689fc;
+  border-color: #1689fc;
+  color: #ffffff;
+}
+
+.pm-vj-name-row {
+  display: flex;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.pm-vj-name-input {
+  flex: 1;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 14px;
+  border: 2px solid #dfd5b7;
+  background: #ffffff;
+  color: #3a2313;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.pm-vj-name-save {
+  min-height: 44px;
+  padding: 0 14px;
+  border: none;
+  border-radius: 14px;
+  background: #88c417;
+  color: #ffffff;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 900;
+  box-shadow: 0 3px 0 #5b8909;
+  cursor: pointer;
+}

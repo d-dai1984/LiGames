@@ -37,6 +37,27 @@ const QUALITY_OPTIONS: Array<{ id: QualityMode; label: string }> = [
   { id: 'low', label: '低 · ONE 820A' },
 ];
 
+export interface CockpitOverlayPlacement {
+  isCartoonMode: boolean;
+  isCartoonGame: boolean;
+  hideTelemetryBar: boolean;
+  togglePosition: 'bottom-right' | 'top-right';
+}
+
+export function getCockpitOverlayPlacement(
+  activeAppId: string,
+): CockpitOverlayPlacement {
+  const isCartoonGame =
+    activeAppId === 'decibel-zoo' || activeAppId === 'voice-jump';
+  const isCartoonMode = activeAppId === 'game-hub' || isCartoonGame;
+  return {
+    isCartoonMode,
+    isCartoonGame,
+    hideTelemetryBar: isCartoonMode,
+    togglePosition: isCartoonGame ? 'bottom-right' : 'top-right',
+  };
+}
+
 export function CockpitDevOverlay() {
   const activeAppId = useCockpitStore((s) => s.activeAppId);
   const presetId = useCockpitStore((s) => s.presetId);
@@ -91,9 +112,9 @@ export function CockpitDevOverlay() {
   const activePreset = getScreenPreset(presetId);
   const layoutClass = classifyViewportLayout(viewportWidth, viewportHeight);
   const aspectStr = (viewportWidth / Math.max(1, viewportHeight)).toFixed(2);
-  const isCartoonMode =
-    activeAppId === 'game-hub' || activeAppId === 'decibel-zoo';
-  const isZooMode = activeAppId === 'decibel-zoo';
+  const placement = getCockpitOverlayPlacement(activeAppId);
+  const isCartoonMode = placement.isCartoonMode;
+  const isZooMode = placement.isCartoonGame;
   const isPortraitMobile =
     viewportWidth <= 640 && viewportWidth < viewportHeight;
   const isCompactMobile =

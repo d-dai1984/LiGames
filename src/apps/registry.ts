@@ -9,6 +9,7 @@ import { ExternalGameStage } from './external-game/ExternalGameStage';
 import { GameHubApp } from './game-hub/GameHubApp';
 import { HardwareStageApp } from './hardware-stage/HardwareStageApp';
 import { MicVerifierApp } from './mic-verifier/MicVerifierApp';
+import { VoiceJumpApp } from './voice-jump/VoiceJumpApp';
 
 export interface MiniGameCategoryOption {
   id: MiniGameCategoryId;
@@ -58,6 +59,32 @@ export const COCKPIT_APPS: readonly CockpitAppManifest[] = [
       screenshotUrl: './covers/decibel-zoo.jpg',
     },
     Component: DecibelZooApp,
+  },
+  {
+    id: 'voice-jump',
+    title: '声浪跳跳乐',
+    shortTitle: '🏃 声浪跳跳乐',
+    kind: 'game',
+    description: '用喊声长短控制萌宠跳远距离，触发风火轮喷火与爆笑落地封号！',
+    usesStageMultiTouch: false,
+    collectionMeta: {
+      tagline: '拉长音控跳远距离，冲刺风火轮连击与爆笑死法',
+      summary:
+        '对着麦克风喊多久就跳多远，连续落台解锁屁股着火与风火轮护盾；支持多手机扫码同屏竞速与本机远距排行榜。',
+      categories: ['sensory', 'arcade', 'party'],
+      highlights: ['喊声长短控距离', '1–4 人多麦竞速', '本机远距排行榜'],
+      playersLabel: '1–4 人同乐',
+      controlLabel: '声控 + 触屏',
+      ctaLabel: '开始游戏',
+      coverId: 'voice-jump',
+      accentTone: 'orange',
+      posterTone: 'cyan',
+      posterTitle: '声浪跳跳乐',
+      posterSubtitle: '声控时长跑酷',
+      badgeLabel: '1-4人',
+      screenshotUrl: './covers/voice-jump.jpg',
+    },
+    Component: VoiceJumpApp,
   },
   {
     id: 'angry-lizi',

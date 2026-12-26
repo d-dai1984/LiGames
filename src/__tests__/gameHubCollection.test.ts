@@ -33,12 +33,13 @@ describe('Cockpit debug mode query gate', () => {
 });
 
 describe('Game Hub mini-game collection registry', () => {
-  it('collects all 6 playable mini-games and excludes the hub and diagnostic tools', () => {
+  it('collects all 7 playable mini-games including voice-jump and excludes the hub and diagnostic tools', () => {
     const games = getPlayableMiniGames();
     const ids = games.map((g) => g.id);
 
     expect(ids).toEqual([
       'decibel-zoo',
+      'voice-jump',
       'angry-lizi',
       'gesture-christmas-tree',
       'galaxy-particles',
@@ -48,14 +49,14 @@ describe('Game Hub mini-game collection registry', () => {
     expect(ids).not.toContain('game-hub');
     expect(ids).not.toContain('mic-verifier');
     expect(ids).not.toContain('hardware-stage');
-    expect(ids).not.toContain('voice-jump');
   });
 
-  it('configures exact external URLs and safe launch modes for the 5 web games', () => {
+  it('configures exact external URLs for the 5 web games and native built-in launch for decibel-zoo & voice-jump', () => {
     const games = getPlayableMiniGames();
     const byId = new Map(games.map((game) => [game.id, game]));
 
     expect(byId.get('decibel-zoo')?.collectionMeta.external).toBeUndefined();
+    expect(byId.get('voice-jump')?.collectionMeta.external).toBeUndefined();
     expect(byId.get('angry-lizi')?.collectionMeta.external).toEqual({
       url: 'https://lizi.sparkstation.cn',
       launchMode: 'new-tab',
@@ -84,7 +85,7 @@ describe('Game Hub mini-game collection registry', () => {
     const games = getPlayableMiniGames();
     const forbiddenJargon = /诊断|实验室|压测|自适应就绪|6K|V2/i;
 
-    expect(games).toHaveLength(6);
+    expect(games).toHaveLength(7);
 
     for (const game of games) {
       const meta = game.collectionMeta;
@@ -144,6 +145,7 @@ describe('Game Hub mini-game collection registry', () => {
     ]);
     expect(filterMiniGamesByCategory(games, 'all').map((g) => g.id)).toEqual([
       'decibel-zoo',
+      'voice-jump',
       'angry-lizi',
       'gesture-christmas-tree',
       'galaxy-particles',
@@ -152,15 +154,21 @@ describe('Game Hub mini-game collection registry', () => {
     ]);
     expect(
       filterMiniGamesByCategory(games, 'sensory').map((g) => g.id),
-    ).toEqual(['decibel-zoo', 'gesture-christmas-tree', 'galaxy-particles']);
+    ).toEqual([
+      'decibel-zoo',
+      'voice-jump',
+      'gesture-christmas-tree',
+      'galaxy-particles',
+    ]);
     expect(filterMiniGamesByCategory(games, 'arcade').map((g) => g.id)).toEqual(
-      ['angry-lizi', 'midnight-billiards', 'skywhale'],
+      ['voice-jump', 'angry-lizi', 'midnight-billiards', 'skywhale'],
     );
     expect(filterMiniGamesByCategory(games, 'visual').map((g) => g.id)).toEqual(
       ['gesture-christmas-tree', 'galaxy-particles', 'skywhale'],
     );
     expect(filterMiniGamesByCategory(games, 'party').map((g) => g.id)).toEqual([
       'decibel-zoo',
+      'voice-jump',
       'gesture-christmas-tree',
       'midnight-billiards',
     ]);

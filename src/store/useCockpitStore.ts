@@ -25,6 +25,7 @@ export const transientTouches: { current: ActiveTouchPoint[] } = { current: [] }
 export type ActiveCockpitAppId =
   | 'game-hub'
   | 'decibel-zoo'
+  | 'voice-jump'
   | CockpitAppId;
 
 export interface CockpitState {

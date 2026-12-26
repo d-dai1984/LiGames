@@ -242,8 +242,26 @@ export function DecibelZooApp() {
     );
     receiver.start();
 
+    let pollCount = 0;
+    const broadcastZooState = () => {
+      const snap = receiver.getSnapshot();
+      receiver.broadcastRoomState({
+        activeGame: 'decibel-zoo',
+        phase: 'playing',
+        connectedPhones: snap.connectedPhones,
+        multiPhoneAntiCrosstalk: false,
+        restartCooldownSec: 0,
+        leaderDistanceM: 0,
+        players: [],
+      });
+    };
+
     const pollTimer = window.setInterval(() => {
       setReceiverSnap(receiver.getSnapshot());
+      pollCount += 1;
+      if (pollCount % 2 === 1) {
+        broadcastZooState();
+      }
     }, 500);
 
     return () => {

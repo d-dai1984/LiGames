@@ -71,11 +71,56 @@ export type RemoteAnimalId =
   | 'elephant'
   | 'monkey';
 
+export type ActiveRemoteGameId = 'decibel-zoo' | 'voice-jump';
+
+export type RemotePlayerAction = 'join' | 'restart';
+
 export interface RemoteCmdPacket {
   t: 'cmd';
   phoneId: string;
   sentAt: number;
   animal: RemoteAnimalId;
+}
+
+export interface RemotePlayerPacket {
+  t: 'player';
+  phoneId: string;
+  sentAt: number;
+  nickname?: string;
+  animal?: RemoteAnimalId;
+  action?: RemotePlayerAction;
+}
+
+export interface CarPlayerStanding {
+  phoneId: string;
+  slot: number;
+  nickname: string;
+  animal: RemoteAnimalId;
+  accentColor: string;
+  distanceM: number;
+  blocksCleared: number;
+  streak: number;
+  maxStreak: number;
+  comboTier: 0 | 1 | 2 | 3;
+  hasShield: boolean;
+  alive: boolean;
+  rank: number;
+  isCharging: boolean;
+  chargeSec: number;
+  stormWarningSec: number | null;
+  nextGapHintSec: number | null;
+  deathEpitaph: string | null;
+}
+
+export interface CarRoomStatePacket {
+  t: 'state';
+  activeGame: ActiveRemoteGameId;
+  phase: 'playing' | 'gameover';
+  connectedPhones: number;
+  multiPhoneAntiCrosstalk: boolean;
+  restartCooldownSec: number;
+  leaderDistanceM: number;
+  players: CarPlayerStanding[];
 }
 
 export interface RemotePongPacket {
@@ -87,7 +132,10 @@ export interface RemotePongPacket {
 export type PhoneToCarPacket =
   | RemoteMicPacket
   | RemotePingPacket
-  | RemoteCmdPacket;
+  | RemoteCmdPacket
+  | RemotePlayerPacket;
+
+export type CarToPhonePacket = RemotePongPacket | CarRoomStatePacket;
 
 const VALID_REMOTE_ANIMALS: ReadonlySet<string> = new Set<RemoteAnimalId>([
   'marmot',
@@ -97,11 +145,28 @@ const VALID_REMOTE_ANIMALS: ReadonlySet<string> = new Set<RemoteAnimalId>([
   'monkey',
 ]);
 
+const VALID_REMOTE_GAMES: ReadonlySet<string> = new Set<ActiveRemoteGameId>([
+  'decibel-zoo',
+  'voice-jump',
+]);
+
 function isRemoteAnimalId(value: unknown): value is RemoteAnimalId {
   return typeof value === 'string' && VALID_REMOTE_ANIMALS.has(value);
 }
 
+function isRemotePlayerAction(value: unknown): value is RemotePlayerAction {
+  return value === 'join' || value === 'restart';
+}
+
+function sanitizeNickname(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim();
+  if (!trimmed) return undefined;
+  return Array.from(trimmed).slice(0, 16).join('');
+}
+
 const remoteAnimalCommandListeners = new Set<(animal: RemoteAnimalId) => void>();
+const remotePlayerCommandListeners = new Set<(pkt: RemotePlayerPacket) => void>();
 
 export function onRemoteAnimalCommand(
   listener: (animal: RemoteAnimalId) => void,
@@ -109,6 +174,15 @@ export function onRemoteAnimalCommand(
   remoteAnimalCommandListeners.add(listener);
   return () => {
     remoteAnimalCommandListeners.delete(listener);
+  };
+}
+
+export function onRemotePlayerCommand(
+  listener: (pkt: RemotePlayerPacket) => void,
+): () => void {
+  remotePlayerCommandListeners.add(listener);
+  return () => {
+    remotePlayerCommandListeners.delete(listener);
   };
 }
 
@@ -152,15 +226,22 @@ export function rotateRoomId(): string {
   return created;
 }
 
-export function buildPhoneJoinUrl(roomId: string): string {
+export function buildPhoneJoinUrl(
+  roomId: string,
+  game?: ActiveRemoteGameId,
+): string {
   if (typeof window === 'undefined') {
-    return `?role=phone&room=${encodeURIComponent(roomId)}`;
+    const gameSuffix = game ? `&game=${encodeURIComponent(game)}` : '';
+    return `?role=phone&room=${encodeURIComponent(roomId)}${gameSuffix}`;
   }
   const url = new URL(window.location.href);
   url.search = '';
   url.hash = '';
   url.searchParams.set('role', 'phone');
   url.searchParams.set('room', roomId);
+  if (game) {
+    url.searchParams.set('game', game);
+  }
   return url.toString();
 }
 
@@ -281,6 +362,7 @@ export class CarMicReceiver {
   private readonly onMicPacket: (pkt: RemoteMicPacket) => void;
   private readonly onStatusChange?: (snap: CarReceiverSnapshot) => void;
   private readonly onAnimalCommand?: (animal: RemoteAnimalId) => void;
+  private readonly onPlayerCommand?: (pkt: RemotePlayerPacket) => void;
   private readonly seenPhones = new Map<string, PhoneSeenRecord>();
   private readonly seenCmdKeys = new Set<string>();
   private packetCount = 0;
@@ -294,11 +376,13 @@ export class CarMicReceiver {
     onMicPacket: (pkt: RemoteMicPacket) => void,
     onStatusChange?: (snap: CarReceiverSnapshot) => void,
     onAnimalCommand?: (animal: RemoteAnimalId) => void,
+    onPlayerCommand?: (pkt: RemotePlayerPacket) => void,
   ) {
     this.roomId = roomId;
     this.onMicPacket = onMicPacket;
     this.onStatusChange = onStatusChange;
     this.onAnimalCommand = onAnimalCommand;
+    this.onPlayerCommand = onPlayerCommand;
     this.hub = new MultiLineMqttHub(
       DEFAULT_MQTT_LINES,
       `li-car-${roomId}`,
@@ -343,6 +427,18 @@ export class CarMicReceiver {
       lastPacketAtMs: this.lastPacketAtMs,
       isReceivingLive,
     };
+  }
+
+  getConnectedPhoneIds(): string[] {
+    return Array.from(this.seenPhones.keys());
+  }
+
+  broadcastRoomState(state: Omit<CarRoomStatePacket, 't'>): boolean {
+    const packet: CarRoomStatePacket = {
+      t: 'state',
+      ...state,
+    };
+    return this.hub.broadcast(getCarTopic(this.roomId), JSON.stringify(packet));
   }
 
   close(): void {
@@ -397,6 +493,33 @@ export class CarMicReceiver {
       }
     }
 
+    // Deduplicate remote player updates by (phoneId, sentAt) across parallel lines
+    let sanitizedPlayerPkt: RemotePlayerPacket | null = null;
+    if (parsed.t === 'player') {
+      if (typeof parsed.sentAt !== 'number') {
+        return;
+      }
+      const playerKey = `${parsed.phoneId}:player:${parsed.sentAt}`;
+      if (this.seenCmdKeys.has(playerKey)) {
+        return;
+      }
+      this.seenCmdKeys.add(playerKey);
+      if (this.seenCmdKeys.size > 256) {
+        const oldest = this.seenCmdKeys.values().next().value;
+        if (oldest !== undefined) {
+          this.seenCmdKeys.delete(oldest);
+        }
+      }
+      sanitizedPlayerPkt = {
+        t: 'player',
+        phoneId: parsed.phoneId,
+        sentAt: parsed.sentAt,
+        nickname: sanitizeNickname(parsed.nickname),
+        animal: isRemoteAnimalId(parsed.animal) ? parsed.animal : undefined,
+        action: isRemotePlayerAction(parsed.action) ? parsed.action : undefined,
+      };
+    }
+
     const shouldReplyPong =
       parsed.t === 'ping' || !prev || now - prev.lastPongSentMs >= 900;
 
@@ -441,6 +564,20 @@ export class CarMicReceiver {
       if (!prev) {
         this.emit();
       }
+    } else if (parsed.t === 'player' && sanitizedPlayerPkt) {
+      this.lastPhoneId = parsed.phoneId;
+      this.lastLineLabel = broker.label;
+      this.onPlayerCommand?.(sanitizedPlayerPkt);
+      for (const listener of remotePlayerCommandListeners) {
+        try {
+          listener(sanitizedPlayerPkt);
+        } catch {
+          // Isolate listener errors
+        }
+      }
+      if (!prev) {
+        this.emit();
+      }
     } else if (parsed.t === 'ping' && !prev) {
       this.lastLineLabel = broker.label;
       this.emit();
@@ -462,6 +599,7 @@ export interface PhoneSenderSnapshot {
   rttMs: number | null;
   lastLineLabel: string | null;
   sentCount: number;
+  roomState: CarRoomStatePacket | null;
 }
 
 export class PhoneMicSender {
@@ -476,6 +614,7 @@ export class PhoneMicSender {
   private sentCount = 0;
   private seq = 0;
   private lastCmdSentAt = 0;
+  private latestRoomState: CarRoomStatePacket | null = null;
   private pingTimer: number | null = null;
 
   constructor(
@@ -539,6 +678,24 @@ export class PhoneMicSender {
     return this.hub.broadcast(getMicTopic(this.roomId), JSON.stringify(pkt));
   }
 
+  sendPlayerUpdate(update: {
+    nickname?: string;
+    animal?: RemoteAnimalId;
+    action?: RemotePlayerAction;
+  }): boolean {
+    const sentAt = Math.max(Date.now(), this.lastCmdSentAt + 1);
+    this.lastCmdSentAt = sentAt;
+    const pkt: RemotePlayerPacket = {
+      t: 'player',
+      phoneId: this.phoneId,
+      sentAt,
+      nickname: sanitizeNickname(update.nickname),
+      animal: update.animal,
+      action: update.action,
+    };
+    return this.hub.broadcast(getMicTopic(this.roomId), JSON.stringify(pkt));
+  }
+
   getSnapshot(): PhoneSenderSnapshot {
     const now = Date.now();
     const carPaired =
@@ -553,7 +710,16 @@ export class PhoneMicSender {
       rttMs: carPaired ? this.rttMs : null,
       lastLineLabel: this.lastLineLabel,
       sentCount: this.sentCount,
+      roomState: this.latestRoomState,
     };
+  }
+
+  broadcastRoomState(state: Omit<CarRoomStatePacket, 't'>): boolean {
+    const packet: CarRoomStatePacket = {
+      t: 'state',
+      ...state,
+    };
+    return this.hub.broadcast(getCarTopic(this.roomId), JSON.stringify(packet));
   }
 
   close(): void {
@@ -576,7 +742,7 @@ export class PhoneMicSender {
 
   private handleCarMessage(payload: string, broker: MqttBrokerConfig): void {
     try {
-      const parsed = JSON.parse(payload) as RemotePongPacket;
+      const parsed = JSON.parse(payload) as CarToPhonePacket;
       if (parsed.t === 'pong' && parsed.phoneId === this.phoneId) {
         this.lastCarPongAtMs = Date.now();
         // Record fastest arriving line for each echoSentAt ping
@@ -588,6 +754,15 @@ export class PhoneMicSender {
           this.rttMs = Math.max(0, Date.now() - parsed.echoSentAt);
           this.lastLineLabel = broker.label;
         }
+        this.emit();
+      } else if (
+        parsed.t === 'state' &&
+        VALID_REMOTE_GAMES.has(parsed.activeGame) &&
+        Array.isArray(parsed.players)
+      ) {
+        this.lastCarPongAtMs = Date.now();
+        this.lastLineLabel = broker.label;
+        this.latestRoomState = parsed;
         this.emit();
       }
     } catch {

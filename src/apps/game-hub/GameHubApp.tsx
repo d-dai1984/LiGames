@@ -363,7 +363,7 @@ export function GameHubApp() {
   const heroBlueGame =
     allGames.find((g) => g.id === 'decibel-zoo') ?? allGames[0];
   const heroAmberGame =
-    allGames.find((g) => g.id === 'angry-lizi') ?? allGames[1];
+    allGames.find((g) => g.id === 'voice-jump') ?? allGames[1];
 
   const openGame = (appId: CockpitAppId) => {
     useCockpitStore.getState().setActiveAppId(appId);
@@ -548,9 +548,9 @@ export function GameHubApp() {
                     <h2 className="arcade-hero-title">
                       {heroAmberGame.collectionMeta.posterTitle}
                     </h2>
-                    <p className="arcade-hero-subhead">十境五十关救援</p>
+                    <p className="arcade-hero-subhead">声控时长跑酷</p>
                     <p className="arcade-hero-desc">
-                      {heroAmberGame.collectionMeta.tagline}，挑战五十座木石堡垒。
+                      {heroAmberGame.collectionMeta.tagline}，多麦同屏冲刺本机远距榜。
                     </p>
                     {heroAmberGame.collectionMeta.external?.launchMode ===
                     'new-tab' ? (
