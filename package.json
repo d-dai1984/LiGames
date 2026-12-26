@@ -10,6 +10,8 @@
     "build": "node ./node_modules/typescript/bin/tsc -b && node ./node_modules/vite/bin/vite.js build",
     "preview": "node ./node_modules/vite/bin/vite.js preview --host",
     "test": "node ./node_modules/vitest/vitest.mjs run",
+    "test:server": "node --test server/__tests__/*.test.mjs",
+    "server:dev": "PORT=8787 GAME_DB=./.local-dev/game.sqlite COVERS_DIR=./public/covers ADMIN_BOOTSTRAP_FILE=./.local-dev/admin-bootstrap.txt INSECURE_COOKIES=true node server/server.cjs",
     "typecheck": "node ./node_modules/typescript/bin/tsc --noEmit"
   },
   "dependencies": {
