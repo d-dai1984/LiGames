@@ -5,9 +5,12 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const dns = require('node:dns');
 const net = require('node:net');
+const http = require('node:http');
+const https = require('node:https');
 
 const MAX_HTML_BYTES = 512 * 1024;
 const MAX_COVER_BYTES = 3 * 1024 * 1024;
+const MAX_JSON_FALLBACK_BYTES = 64 * 1024;
 const MAX_REDIRECTS = 3;
 const DANGEROUS_SCHEME_RE = /^(javascript|data|vbscript|file|mailto|tel|ftp):/i;
 const HTTP_SCHEME_RE = /^https?:\/\//i;
@@ -31,27 +34,69 @@ function isPrivateOrReservedIpv4(ip) {
   return false;
 }
 
-function isPrivateOrReservedIp(ip) {
-  const raw = String(ip || '').trim().toLowerCase();
-  if (!raw) return true;
-  if (raw.startsWith('::ffff:')) {
-    const mapped = raw.slice('::ffff:'.length);
-    if (net.isIPv4(mapped)) return isPrivateOrReservedIpv4(mapped);
+function parseIpv6ToHextets(rawIp) {
+  const withoutZone = String(rawIp || '').trim().toLowerCase().split('%')[0];
+  if (!withoutZone || !net.isIPv6(withoutZone)) return null;
+
+  const halves = withoutZone.split('::');
+  if (halves.length > 2) return null;
+
+  function parseSide(side) {
+    if (!side) return [];
+    const tokens = side.split(':');
+    const out = [];
+    for (let i = 0; i < tokens.length; i += 1) {
+      const tok = tokens[i];
+      if (tok.includes('.')) {
+        if (i !== tokens.length - 1) return null;
+        if (!net.isIPv4(tok)) return null;
+        const octets = tok.split('.').map(Number);
+        out.push((octets[0] << 8) | octets[1]);
+        out.push((octets[2] << 8) | octets[3]);
+      } else {
+        if (!/^[0-9a-f]{1,4}$/.test(tok)) return null;
+        out.push(parseInt(tok, 16));
+      }
+    }
+    return out;
   }
+
+  const left = parseSide(halves[0]);
+  if (!left) return null;
+  if (halves.length === 1) {
+    return left.length === 8 ? left : null;
+  }
+  const right = parseSide(halves[1]);
+  if (!right) return null;
+  const missing = 8 - left.length - right.length;
+  if (missing < 1) return null;
+  return [...left, ...Array(missing).fill(0), ...right];
+}
+
+function isPrivateOrReservedIp(ip) {
+  const raw = String(ip || '').trim().toLowerCase().replace(/^\[|\]$/g, '');
+  if (!raw) return true;
   if (net.isIPv4(raw)) {
     return isPrivateOrReservedIpv4(raw);
   }
-  if (net.isIPv6(raw)) {
-    if (raw === '::' || raw === '::1') return true;
-    const firstHextet = parseInt(raw.split(':')[0] || '0', 16);
-    if (Number.isNaN(firstHextet)) return true;
-    // fc00::/7 unique local, fe80::/10 link-local, ff00::/8 multicast
-    if ((firstHextet & 0xfe00) === 0xfc00) return true;
-    if ((firstHextet & 0xffc0) === 0xfe80) return true;
-    if ((firstHextet & 0xff00) === 0xff00) return true;
-    return false;
+  const h = parseIpv6ToHextets(raw);
+  if (!h) return true;
+
+  // ::ffff:0:0/96 IPv4-mapped IPv6
+  const allZeroPrefix6 = h[0] === 0 && h[1] === 0 && h[2] === 0 && h[3] === 0 && h[4] === 0;
+  if (allZeroPrefix6 && h[5] === 0xffff) {
+    const ipv4 = `${h[6] >> 8}.${h[6] & 0xff}.${h[7] >> 8}.${h[7] & 0xff}`;
+    return isPrivateOrReservedIpv4(ipv4);
   }
-  return true;
+  // Only IANA Global Unicast (2000::/3) is public; everything else (::, ::1, fc00::/7, fe80::/10, ff00::/8, 64:ff9b::/96, 100::/64, 0fc0::/16, etc.) is non-public/reserved
+  if ((h[0] & 0xe000) !== 0x2000) {
+    return true;
+  }
+  // 2002::/16 6to4 (can embed private IPv4)
+  if (h[0] === 0x2002) return true;
+  // 2001:db8::/32 documentation & 2001::/32 Teredo
+  if (h[0] === 0x2001 && (h[1] === 0x0db8 || h[1] === 0x0000)) return true;
+  return false;
 }
 
 function normalizePublicUrl(raw) {
@@ -70,7 +115,7 @@ function normalizePublicUrl(raw) {
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
   if (parsed.username || parsed.password) return null;
 
-  const host = parsed.hostname.toLowerCase();
+  const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
   if (!host || host === 'localhost' || host.endsWith('.local') || host.endsWith('.internal')) {
     return null;
   }
@@ -109,13 +154,97 @@ async function assertPublicHost(hostname, dnsLookupImpl = null) {
   return records;
 }
 
+function pinnedRequest({ url, method = 'GET', headers = {}, body = null, pinnedRecord, timeoutMs = 4000, maxBytes = MAX_COVER_BYTES }) {
+  return new Promise((resolve, reject) => {
+    const parsed = new URL(url);
+    const isHttps = parsed.protocol === 'https:';
+    const mod = isHttps ? https : http;
+
+    const req = mod.request(
+      {
+        protocol: parsed.protocol,
+        hostname: parsed.hostname,
+        port: parsed.port || (isHttps ? 443 : 80),
+        path: `${parsed.pathname}${parsed.search}`,
+        method,
+        headers,
+        servername: isHttps ? parsed.hostname : undefined,
+        lookup: (_host, opts, cb) => {
+          const callback = typeof opts === 'function' ? opts : cb;
+          const all = typeof opts === 'object' && opts && opts.all;
+          if (all) {
+            callback(null, [{ address: pinnedRecord.address, family: pinnedRecord.family }]);
+          } else {
+            callback(null, pinnedRecord.address, pinnedRecord.family);
+          }
+        },
+      },
+      (res) => {
+        const resHeaders = new Headers();
+        for (const [k, v] of Object.entries(res.headers)) {
+          if (v === undefined) continue;
+          if (Array.isArray(v)) {
+            for (const item of v) resHeaders.append(k, item);
+          } else {
+            resHeaders.set(k, String(v));
+          }
+        }
+        const status = res.statusCode || 0;
+        if (status >= 300 && status < 400) {
+          res.resume();
+          resolve({ status, ok: false, headers: resHeaders, buffer: Buffer.alloc(0) });
+          return;
+        }
+        const chunks = [];
+        let total = 0;
+        let finished = false;
+        res.on('data', (chunk) => {
+          if (finished) return;
+          const buf = Buffer.from(chunk);
+          if (total + buf.length > maxBytes) {
+            const rem = maxBytes - total;
+            if (rem > 0) chunks.push(buf.subarray(0, rem));
+            finished = true;
+            res.destroy();
+            resolve({ status, ok: status >= 200 && status < 300, headers: resHeaders, buffer: Buffer.concat(chunks) });
+            return;
+          }
+          chunks.push(buf);
+          total += buf.length;
+        });
+        res.on('end', () => {
+          if (!finished) {
+            finished = true;
+            resolve({ status, ok: status >= 200 && status < 300, headers: resHeaders, buffer: Buffer.concat(chunks) });
+          }
+        });
+        res.on('error', (err) => {
+          if (!finished) {
+            finished = true;
+            reject(err);
+          }
+        });
+      },
+    );
+
+    req.setTimeout(timeoutMs, () => {
+      const err = new Error(`Request timeout after ${timeoutMs}ms`);
+      err.name = 'TimeoutError';
+      req.destroy(err);
+    });
+    req.on('error', reject);
+    if (body !== null && body !== undefined) {
+      req.write(body);
+    }
+    req.end();
+  });
+}
+
 function detectImageFormat(buffer) {
   if (!Buffer.isBuffer(buffer) || buffer.length < 12) return null;
-  // JPEG: FF D8 FF
   if (buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) {
     return { ext: 'jpg', mime: 'image/jpeg' };
   }
-  // PNG: 89 50 4E 47 0D 0A 1A 0A
   if (
     buffer[0] === 0x89 &&
     buffer[1] === 0x50 &&
@@ -128,7 +257,6 @@ function detectImageFormat(buffer) {
   ) {
     return { ext: 'png', mime: 'image/png' };
   }
-  // GIF: GIF87a or GIF89a
   if (
     buffer[0] === 0x47 &&
     buffer[1] === 0x49 &&
@@ -139,7 +267,6 @@ function detectImageFormat(buffer) {
   ) {
     return { ext: 'gif', mime: 'image/gif' };
   }
-  // WebP: RIFF....WEBP
   if (
     buffer[0] === 0x52 &&
     buffer[1] === 0x49 &&
@@ -166,7 +293,11 @@ function saveUploadedCover({ buffer, coversDir, prefix = 'cover' }) {
   if (!format) {
     throw new Error('Unsupported or invalid image format (only JPEG, PNG, WebP, GIF allowed)');
   }
-  fs.mkdirSync(coversDir, { recursive: true });
+  fs.mkdirSync(coversDir, { recursive: true, mode: 0o755 });
+  try {
+    fs.chmodSync(coversDir, 0o755);
+  } catch {}
+
   const safePrefix = String(prefix || 'cover').replace(/[^a-z0-9_-]/gi, '').slice(0, 24) || 'cover';
   const fileName = `${safePrefix}-${Date.now()}-${crypto.randomBytes(4).toString('hex')}.${format.ext}`;
   const tmpPath = path.join(coversDir, `.${fileName}.tmp`);
@@ -190,23 +321,53 @@ function detectLaunchModeFromHeaders(headers) {
     typeof headers.get === 'function' ? headers.get(name) : headers[name.toLowerCase()];
 
   const xfo = String(get('x-frame-options') || '').trim().toUpperCase();
-  if (xfo.includes('DENY') || xfo.includes('SAMEORIGIN')) {
-    return 'new-tab';
-  }
-
-  const csp = String(get('content-security-policy') || '');
-  if (csp) {
-    const match = csp.match(/frame-ancestors\s+([^;]+)/i);
-    if (match) {
-      const value = match[1].trim().toLowerCase();
-      const tokens = value.split(/\s+/).filter(Boolean);
-      const allowsAll = tokens.includes('*') || tokens.includes('https:') || tokens.includes('https://game.divis.vip');
-      if (!allowsAll) {
+  if (xfo) {
+    if (xfo.includes('DENY') || xfo.includes('SAMEORIGIN')) {
+      return 'new-tab';
+    }
+    if (xfo.startsWith('ALLOW-FROM')) {
+      const allowedTarget = xfo.replace(/^ALLOW-FROM\s+/i, '').trim().replace(/\/+$/, '').toLowerCase();
+      if (allowedTarget !== 'https://game.divis.vip') {
         return 'new-tab';
       }
     }
   }
+
+  const csp = String(get('content-security-policy') || '');
+  if (csp) {
+    const policies = csp.split(',');
+    for (const policy of policies) {
+      const directives = policy.split(';');
+      for (const dir of directives) {
+        const trimmed = dir.trim();
+        if (!/^frame-ancestors(\s|$)/i.test(trimmed)) continue;
+        const tokens = trimmed
+          .replace(/^frame-ancestors/i, '')
+          .trim()
+          .toLowerCase()
+          .split(/\s+/)
+          .filter(Boolean)
+          .map((t) => t.replace(/\/+$/, ''));
+        const allowsUs =
+          tokens.includes('*') ||
+          tokens.includes('https:') ||
+          tokens.includes('https://game.divis.vip');
+        if (!allowsUs) {
+          return 'new-tab';
+        }
+      }
+    }
+  }
   return 'iframe';
+}
+
+function safeFromCodePoint(num) {
+  if (!Number.isInteger(num) || num < 0 || num > 0x10ffff) return '';
+  try {
+    return String.fromCodePoint(num);
+  } catch {
+    return '';
+  }
 }
 
 function decodeHtmlEntities(str) {
@@ -216,7 +377,8 @@ function decodeHtmlEntities(str) {
     .replace(/&gt;/gi, '>')
     .replace(/&quot;/gi, '"')
     .replace(/&#39;|&apos;/gi, "'")
-    .replace(/&#(\d+);/g, (_, num) => String.fromCodePoint(Number(num)))
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => safeFromCodePoint(parseInt(hex, 16)))
+    .replace(/&#(\d+);/g, (_, num) => safeFromCodePoint(Number(num)))
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -326,30 +488,81 @@ async function readResponseBytesWithLimit(res, maxBytes) {
   return Buffer.concat(chunks);
 }
 
-async function safeFetchPublic(url, { fetchImpl = globalThis.fetch, dnsLookupImpl = null, timeoutMs = 4000, headers = {} } = {}) {
+async function cancelBodyQuietly(res) {
+  try {
+    if (res?.body && typeof res.body.cancel === 'function') {
+      await res.body.cancel();
+    }
+  } catch {}
+}
+
+async function safeFetchPublic(
+  url,
+  {
+    fetchImpl = null,
+    dnsLookupImpl = null,
+    timeoutMs = 4000,
+    headers = {},
+    maxBytes = MAX_HTML_BYTES,
+  } = {},
+) {
   let currentUrl = normalizePublicUrl(url);
   if (!currentUrl) {
     throw new Error('Invalid or non-public URL');
   }
 
+  const reqHeaders = {
+    'User-Agent': 'LiGamesArcadeBot/1.0 (+https://game.divis.vip)',
+    Accept: 'text/html,application/xhtml+xml,image/*,*/*;q=0.8',
+    ...headers,
+  };
+
   for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
     const parsed = new URL(currentUrl);
-    await assertPublicHost(parsed.hostname, dnsLookupImpl);
+    const records = await assertPublicHost(parsed.hostname, dnsLookupImpl);
 
-    const res = await fetchImpl(currentUrl, {
-      method: 'GET',
-      redirect: 'manual',
-      signal: AbortSignal.timeout(timeoutMs),
-      headers: {
-        'User-Agent': 'LiGamesArcadeBot/1.0 (+https://game.divis.vip)',
-        Accept: 'text/html,application/xhtml+xml,image/*,*/*;q=0.8',
-        ...headers,
-      },
-    });
+    let status;
+    let ok;
+    let resHeaders;
+    let buffer;
 
-    if (res.status >= 300 && res.status < 400) {
-      const loc = res.headers.get('location');
-      if (!loc) throw new Error(`Redirect (${res.status}) without Location header`);
+    if (fetchImpl) {
+      const res = await fetchImpl(currentUrl, {
+        method: 'GET',
+        redirect: 'manual',
+        signal: AbortSignal.timeout(timeoutMs),
+        headers: reqHeaders,
+      });
+      status = res.status;
+      ok = res.ok;
+      resHeaders = res.headers;
+      if (status >= 300 && status < 400) {
+        await cancelBodyQuietly(res);
+        buffer = Buffer.alloc(0);
+      } else if (!ok) {
+        await cancelBodyQuietly(res);
+        buffer = Buffer.alloc(0);
+      } else {
+        buffer = await readResponseBytesWithLimit(res, maxBytes);
+      }
+    } else {
+      const resp = await pinnedRequest({
+        url: currentUrl,
+        method: 'GET',
+        headers: reqHeaders,
+        pinnedRecord: records[0],
+        timeoutMs,
+        maxBytes,
+      });
+      status = resp.status;
+      ok = resp.ok;
+      resHeaders = resp.headers;
+      buffer = resp.buffer;
+    }
+
+    if (status >= 300 && status < 400) {
+      const loc = resHeaders.get('location');
+      if (!loc) throw new Error(`Redirect (${status}) without Location header`);
       if (hop === MAX_REDIRECTS) throw new Error('Too many redirects');
       const nextUrl = resolveMaybeRelativeUrl(loc, currentUrl);
       if (!nextUrl) throw new Error(`Blocked redirect target: ${loc}`);
@@ -357,19 +570,23 @@ async function safeFetchPublic(url, { fetchImpl = globalThis.fetch, dnsLookupImp
       continue;
     }
 
-    return { res, finalUrl: currentUrl };
+    return { status, ok, headers: resHeaders, buffer, finalUrl: currentUrl };
   }
 
   throw new Error('Too many redirects');
 }
 
 async function tryDownloadCoverCandidate(imgUrl, { coversDir, fetchImpl, dnsLookupImpl, timeoutMs = 3000 }) {
-  const { res } = await safeFetchPublic(imgUrl, { fetchImpl, dnsLookupImpl, timeoutMs });
-  if (!res.ok) return null;
-  const buf = await readResponseBytesWithLimit(res, MAX_COVER_BYTES + 1);
-  if (buf.length === 0 || buf.length > MAX_COVER_BYTES) return null;
-  if (!detectImageFormat(buf)) return null;
-  return saveUploadedCover({ buffer: buf, coversDir, prefix: 'sub' });
+  const { ok, buffer } = await safeFetchPublic(imgUrl, {
+    fetchImpl,
+    dnsLookupImpl,
+    timeoutMs,
+    maxBytes: MAX_COVER_BYTES + 1,
+  });
+  if (!ok) return null;
+  if (buffer.length === 0 || buffer.length > MAX_COVER_BYTES) return null;
+  if (!detectImageFormat(buffer)) return null;
+  return saveUploadedCover({ buffer, coversDir, prefix: 'sub' });
 }
 
 async function tryExternalFallbackCover({
@@ -377,31 +594,67 @@ async function tryExternalFallbackCover({
   coversDir,
   fallbackUrl,
   fallbackToken,
-  fetchImpl = globalThis.fetch,
+  fetchImpl = null,
   dnsLookupImpl = null,
   timeoutMs = 6000,
 }) {
   const safeFallbackUrl = normalizePublicUrl(fallbackUrl);
   if (!safeFallbackUrl) return null;
-  await assertPublicHost(new URL(safeFallbackUrl).hostname, dnsLookupImpl);
+  const parsed = new URL(safeFallbackUrl);
+  const records = await assertPublicHost(parsed.hostname, dnsLookupImpl);
 
   const headers = { 'Content-Type': 'application/json' };
   if (fallbackToken) {
     headers.Authorization = `Bearer ${fallbackToken}`;
   }
+  const payloadStr = JSON.stringify({ url: targetUrl, width: 960, height: 720 });
 
-  const res = await fetchImpl(safeFallbackUrl, {
-    method: 'POST',
-    redirect: 'manual',
-    signal: AbortSignal.timeout(timeoutMs),
-    headers,
-    body: JSON.stringify({ url: targetUrl, width: 960, height: 720 }),
-  });
+  let ok;
+  let resHeaders;
+  let buf;
 
-  if (!res.ok) return null;
-  const contentType = String(res.headers.get('content-type') || '').toLowerCase();
+  if (fetchImpl) {
+    const res = await fetchImpl(safeFallbackUrl, {
+      method: 'POST',
+      redirect: 'manual',
+      signal: AbortSignal.timeout(timeoutMs),
+      headers,
+      body: payloadStr,
+    });
+    ok = res.ok;
+    resHeaders = res.headers;
+    if (!ok) {
+      await cancelBodyQuietly(res);
+      return null;
+    }
+    const ct = String(resHeaders.get('content-type') || '').toLowerCase();
+    const limit = ct.includes('application/json') ? MAX_JSON_FALLBACK_BYTES : MAX_COVER_BYTES + 1;
+    buf = await readResponseBytesWithLimit(res, limit);
+  } else {
+    const resp = await pinnedRequest({
+      url: safeFallbackUrl,
+      method: 'POST',
+      headers,
+      body: payloadStr,
+      pinnedRecord: records[0],
+      timeoutMs,
+      maxBytes: MAX_COVER_BYTES + 1,
+    });
+    ok = resp.ok;
+    resHeaders = resp.headers;
+    buf = resp.buffer;
+    if (!ok) return null;
+  }
+
+  const contentType = String(resHeaders.get('content-type') || '').toLowerCase();
   if (contentType.includes('application/json')) {
-    const body = await res.json();
+    if (buf.length > MAX_JSON_FALLBACK_BYTES) return null;
+    let body;
+    try {
+      body = JSON.parse(buf.toString('utf8'));
+    } catch {
+      return null;
+    }
     if (body && typeof body.imageUrl === 'string') {
       return tryDownloadCoverCandidate(body.imageUrl, {
         coversDir,
@@ -413,7 +666,6 @@ async function tryExternalFallbackCover({
     return null;
   }
 
-  const buf = await readResponseBytesWithLimit(res, MAX_COVER_BYTES + 1);
   if (buf.length === 0 || buf.length > MAX_COVER_BYTES) return null;
   if (!detectImageFormat(buf)) return null;
   return saveUploadedCover({ buffer: buf, coversDir, prefix: 'sub' });
@@ -424,7 +676,7 @@ async function fetchSubmissionMetadata({
   coversDir,
   fallbackUrl = '',
   fallbackToken = '',
-  fetchImpl = globalThis.fetch,
+  fetchImpl = null,
   dnsLookupImpl = null,
   targetTimeoutMs = 4000,
   fallbackTimeoutMs = 6000,
@@ -437,18 +689,18 @@ async function fetchSubmissionMetadata({
   let fetchError = null;
 
   try {
-    const { res, finalUrl } = await safeFetchPublic(url, {
+    const { status, ok, headers, buffer, finalUrl } = await safeFetchPublic(url, {
       fetchImpl,
       dnsLookupImpl,
       timeoutMs: targetTimeoutMs,
+      maxBytes: MAX_HTML_BYTES,
     });
-    detectedLaunchMode = detectLaunchModeFromHeaders(res.headers);
-    if (!res.ok) {
+    detectedLaunchMode = detectLaunchModeFromHeaders(headers);
+    if (!ok) {
       fetchStatus = 'error';
-      fetchError = `HTTP ${res.status}`;
+      fetchError = `HTTP ${status}`;
     } else {
-      const htmlBuf = await readResponseBytesWithLimit(res, MAX_HTML_BYTES);
-      const html = htmlBuf.toString('utf8');
+      const html = buffer.toString('utf8');
       const parsed = parseHtmlMetadata(html, finalUrl);
       fetchedTitle = parsed.title;
       fetchedDescription = parsed.description;
@@ -508,6 +760,7 @@ module.exports = {
   normalizePublicUrl,
   isPrivateOrReservedIp,
   assertPublicHost,
+  pinnedRequest,
   detectImageFormat,
   detectLaunchModeFromHeaders,
   parseHtmlMetadata,

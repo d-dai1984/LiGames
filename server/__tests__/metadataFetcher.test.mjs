@@ -28,7 +28,29 @@ test('normalizePublicUrl accepts public http/https and rejects dangerous/local U
 });
 
 test('isPrivateOrReservedIp & assertPublicHost block IPv4/IPv6 private, loopback, mapped, and mixed DNS records', async () => {
-  for (const ip of ['127.0.0.1', '10.1.2.3', '172.16.0.1', '192.168.1.2', '169.254.169.254', '::1', '::ffff:127.0.0.1', 'fe80::1', 'fc00::1']) {
+  for (const ip of [
+    '127.0.0.1',
+    '10.1.2.3',
+    '172.16.0.1',
+    '192.168.1.2',
+    '169.254.169.254',
+    '100.64.0.1',
+    '::1',
+    '0:0:0:0:0:0:0:1',
+    '0000:0000:0000:0000:0000:0000:0000:0001',
+    '::ffff:127.0.0.1',
+    '::ffff:7f00:1',
+    '::ffff:7f00:0001',
+    '::ffff:a00:1',
+    '::ffff:c0a8:101',
+    '::ffff:a9fe:a9fe',
+    '0:0:0:0:0:ffff:127.0.0.1',
+    '0fc0::1',
+    '2002:7f00:0001::',
+    '64:ff9b::127.0.0.1',
+    'fe80::1',
+    'fc00::1',
+  ]) {
     assert.equal(fetcher.isPrivateOrReservedIp(ip), true, `expected private: ${ip}`);
   }
   assert.equal(fetcher.isPrivateOrReservedIp('93.184.216.34'), false);
@@ -44,12 +66,25 @@ test('isPrivateOrReservedIp & assertPublicHost block IPv4/IPv6 private, loopback
   );
 });
 
-test('detectLaunchModeFromHeaders detects X-Frame-Options and CSP frame-ancestors restrictions', () => {
+test('detectLaunchModeFromHeaders handles ALLOW-FROM, trailing slash, and comma-joined CSP headers', () => {
   assert.equal(fetcher.detectLaunchModeFromHeaders(new Headers({ 'x-frame-options': 'DENY' })), 'new-tab');
   assert.equal(fetcher.detectLaunchModeFromHeaders(new Headers({ 'x-frame-options': 'SAMEORIGIN' })), 'new-tab');
+  assert.equal(fetcher.detectLaunchModeFromHeaders(new Headers({ 'x-frame-options': 'ALLOW-FROM https://other.example' })), 'new-tab');
   assert.equal(
     fetcher.detectLaunchModeFromHeaders(new Headers({ 'content-security-policy': "default-src 'self'; frame-ancestors 'none'" })),
     'new-tab',
+  );
+  assert.equal(
+    fetcher.detectLaunchModeFromHeaders(new Headers({ 'content-security-policy': "frame-ancestors 'none', default-src *" })),
+    'new-tab',
+  );
+  assert.equal(
+    fetcher.detectLaunchModeFromHeaders(new Headers({ 'content-security-policy': "frame-ancestors 'none', frame-ancestors *" })),
+    'new-tab',
+  );
+  assert.equal(
+    fetcher.detectLaunchModeFromHeaders(new Headers({ 'content-security-policy': 'frame-ancestors https://game.divis.vip/' })),
+    'iframe',
   );
   assert.equal(
     fetcher.detectLaunchModeFromHeaders(new Headers({ 'content-security-policy': "frame-ancestors 'self' https://other.com" })),
@@ -60,6 +95,29 @@ test('detectLaunchModeFromHeaders detects X-Frame-Options and CSP frame-ancestor
     'iframe',
   );
   assert.equal(fetcher.detectLaunchModeFromHeaders(new Headers({})), 'iframe');
+});
+
+test('parseHtmlMetadata survives out-of-range numeric entities and decodes hex entities', () => {
+  const meta = fetcher.parseHtmlMetadata(
+    '<title>Test &#99999999; &#x1F3AE; Game</title>',
+    'https://example.com/',
+  );
+  assert.ok(meta.title.includes('Test'));
+  assert.ok(meta.title.includes('🎮'));
+});
+
+test('saveUploadedCover enforces 0755 on newly created coversDir even under umask 077', () => {
+  const prevUmask = process.umask(0o077);
+  const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'game-hub-umask-'));
+  const nestedCovers = path.join(parent, 'covers');
+  try {
+    const saved = fetcher.saveUploadedCover({ buffer: VALID_PNG, coversDir: nestedCovers, prefix: 'um' });
+    assert.equal(fs.statSync(nestedCovers).mode & 0o777, 0o755);
+    assert.equal(fs.statSync(saved.filePath).mode & 0o777, 0o644);
+  } finally {
+    process.umask(prevUmask);
+    fs.rmSync(parent, { recursive: true, force: true });
+  }
 });
 
 test('detectImageFormat & saveUploadedCover validate magic bytes, enforce 3MB cap, and set mode 0644', () => {

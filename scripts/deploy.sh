@@ -80,8 +80,12 @@ fi
         echo "Missing required backend file: $SERVER_DIR/$f" >&2
         exit 1
       fi
+      mode="600"
+      if [ "$f" = "start.sh" ]; then
+        mode="700"
+      fi
       echo "put \"$SERVER_DIR/$f\" \"/app/$f.new\""
-      echo "chmod 600 \"/app/$f.new\""
+      echo "chmod $mode \"/app/$f.new\""
       echo "rename \"/app/$f.new\" \"/app/$f\""
     done
     echo "put \"$RESTART_FILE\" \"/deploy/restart\""

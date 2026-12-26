@@ -123,6 +123,7 @@ test('notifyNewSubmission falls back to HTTPS Webhook in auto mode when SMTP fai
     smtpImpl: async () => {
       throw new Error('ECONNREFUSED port 465');
     },
+    dnsLookupImpl: async () => [{ address: '93.184.216.34', family: 4 }],
     fetchImpl: async (_url, init) => {
       receivedAuth = init.headers.Authorization;
       receivedWebhook = JSON.parse(init.body);
@@ -153,4 +154,47 @@ test('notifyNewSubmission skips cleanly when disabled or unconfigured', async ()
     reviewUrl: 'https://game.divis.vip/admin.html',
   });
   assert.equal(unconfigured.status, 'skipped');
+});
+
+test('sendWebhookNotification enforces HTTPS, blocks private DNS/IPs, and rejects 3xx redirects', async () => {
+  await assert.rejects(
+    () =>
+      mailer.sendWebhookNotification({
+        webhookUrl: 'http://hooks.example.com/notify',
+        webhookToken: 'tok',
+        payload: { ok: true },
+        dnsLookupImpl: async () => [{ address: '93.184.216.34', family: 4 }],
+        fetchImpl: async () => new Response('ok', { status: 200 }),
+      }),
+    /https/i,
+  );
+
+  await assert.rejects(
+    () =>
+      mailer.sendWebhookNotification({
+        webhookUrl: 'https://internal.example.com/notify',
+        webhookToken: 'tok',
+        payload: { ok: true },
+        dnsLookupImpl: async () => [{ address: '127.0.0.1', family: 4 }],
+        fetchImpl: async () => new Response('ok', { status: 200 }),
+      }),
+    /private|blocked/i,
+  );
+
+  let seenRedirectMode = null;
+  await assert.rejects(
+    () =>
+      mailer.sendWebhookNotification({
+        webhookUrl: 'https://redir.example.com/notify',
+        webhookToken: 'tok',
+        payload: { ok: true },
+        dnsLookupImpl: async () => [{ address: '93.184.216.34', family: 4 }],
+        fetchImpl: async (_u, init) => {
+          seenRedirectMode = init.redirect;
+          return new Response(null, { status: 307, headers: { location: 'https://evil.example/' } });
+        },
+      }),
+    /307|redirect/i,
+  );
+  assert.equal(seenRedirectMode, 'manual');
 });

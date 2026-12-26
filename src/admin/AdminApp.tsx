@@ -81,15 +81,14 @@ function CoverUploader({ value, onChange, onNotify }: CoverUploaderProps) {
         className="admin-cover-box"
         tabIndex={0}
         onPaste={handlePaste}
-        onClick={() => inputRef.current?.click()}
-        title="点击上传图片，或聚焦此处按 Cmd+V / Ctrl+V 粘贴截图"
+        title="点击聚焦此处后按 Cmd+V / Ctrl+V 粘贴截图，或点下方按钮上传"
       >
         {value ? (
           <img src={value} alt="封面预览" />
         ) : (
           <>
             <span>暂无封面（自动海报兜底）</span>
-            <span>点此上传 或 Cmd+V 贴图</span>
+            <span>点此聚焦后按 Cmd+V 贴图</span>
           </>
         )}
       </div>
@@ -169,6 +168,7 @@ export function AdminApp() {
   const [submissions, setSubmissions] = useState<AdminSubmission[]>([]);
   const [pendingCount, setPendingCount] = useState(0);
   const [drafts, setDrafts] = useState<Record<number, SubmissionDraft>>({});
+  const [dirtyDraftIds, setDirtyDraftIds] = useState<Record<number, boolean>>({});
   const [busySubId, setBusySubId] = useState<number | null>(null);
 
   const [games, setGames] = useState<AdminGame[]>([]);
@@ -211,7 +211,7 @@ export function AdminApp() {
         setDrafts((prev) => {
           const next = { ...prev };
           for (const sub of res.submissions) {
-            if (!next[sub.id]) {
+            if (!next[sub.id] || !dirtyDraftIds[sub.id]) {
               next[sub.id] = buildSubmissionDraft(sub);
             }
           }
@@ -221,7 +221,7 @@ export function AdminApp() {
         notify('err', err instanceof Error ? err.message : '读取投稿列表失败');
       }
     },
-    [notify, subFilter],
+    [dirtyDraftIds, notify, subFilter],
   );
 
   const loadGames = useCallback(async () => {
@@ -285,6 +285,7 @@ export function AdminApp() {
   };
 
   const updateDraft = (id: number, patch: Partial<SubmissionDraft>) => {
+    setDirtyDraftIds((prev) => ({ ...prev, [id]: true }));
     setDrafts((prev) => ({
       ...prev,
       [id]: { ...(prev[id] || ({} as SubmissionDraft)), ...patch },
@@ -301,6 +302,11 @@ export function AdminApp() {
     setBusySubId(id);
     try {
       const res = await refetchAdminSubmission(id);
+      setDirtyDraftIds((prev) => {
+        const next = { ...prev };
+        delete next[id];
+        return next;
+      });
       setDrafts((prev) => ({ ...prev, [id]: buildSubmissionDraft(res.submission) }));
       await loadSubmissions(subFilter);
       notify('ok', '已完成重新抓取');
@@ -370,7 +376,8 @@ export function AdminApp() {
 
   const handleQuickPatchGame = async (game: AdminGame, patch: Record<string, unknown>, msg: string) => {
     try {
-      await patchAdminGame(game.id, patch);
+      const res = await patchAdminGame(game.id, patch);
+      setEditingGame((cur) => (cur && cur.id === game.id ? res.game : cur));
       await loadGames();
       notify('ok', msg);
     } catch (err) {
@@ -407,8 +414,6 @@ export function AdminApp() {
         screenshotUrl: editingGame.screenshotUrl,
         externalUrl: editingGame.kind === 'external' ? editingGame.externalUrl : undefined,
         launchMode: editingGame.kind === 'external' ? editingGame.launchMode : undefined,
-        heroSlot: editingGame.heroSlot,
-        status: editingGame.status,
       });
       setEditingGame(null);
       await loadGames();
@@ -465,8 +470,12 @@ export function AdminApp() {
   const handleTestNotify = async (channel?: 'smtp' | 'webhook') => {
     setTestingEmail(true);
     try {
+      if (settings) {
+        const saved = await saveAdminSettings(settings);
+        setSettings(saved);
+      }
       const res = await testAdminNotification(channel);
-      notify('ok', `测试通知发送成功（通道：${res.channel || 'auto'}）`);
+      notify('ok', `已自动保存并发送测试通知成功（通道：${res.channel || 'auto'}）`);
     } catch (err) {
       notify('err', err instanceof Error ? err.message : '测试发送失败');
     } finally {
@@ -1017,9 +1026,10 @@ export function AdminApp() {
                   {editingGame.kind === 'external' && (
                     <div className="admin-grid-2">
                       <div className="admin-field">
-                        <label>外部游戏网址</label>
+                        <label>外部游戏网址 *</label>
                         <input
                           className="admin-input"
+                          required
                           value={editingGame.externalUrl || ''}
                           onChange={(e) =>
                             setEditingGame((g) =>

@@ -334,8 +334,10 @@ function nextSortOrder(db) {
 }
 
 function buildGameRecord(input, existing = null) {
-  const title = String(input.title || existing?.title || '未命名小游戏').trim().slice(0, 80);
-  const posterTitle = String(input.posterTitle || existing?.posterTitle || title).trim().slice(0, 32);
+  const trimmedTitle = input.title !== undefined ? String(input.title || '').trim() : '';
+  const title = (trimmedTitle || existing?.title || '未命名小游戏').slice(0, 80);
+  const trimmedPosterTitle = input.posterTitle !== undefined ? String(input.posterTitle || '').trim() : '';
+  const posterTitle = (trimmedPosterTitle || existing?.posterTitle || title).slice(0, 32);
   const launchMode =
     input.kind === 'builtin' || existing?.kind === 'builtin'
       ? null
@@ -430,7 +432,11 @@ function buildGameRecord(input, existing = null) {
     launchMode,
     status: input.status === 'hidden' ? 'hidden' : input.status === 'published' ? 'published' : existing?.status || 'published',
     heroSlot:
-      input.heroSlot !== undefined ? sanitizeHeroSlot(input.heroSlot) : existing?.heroSlot ?? 0,
+      (input.status === 'hidden' || (input.status === undefined && existing?.status === 'hidden'))
+        ? 0
+        : input.heroSlot !== undefined
+          ? sanitizeHeroSlot(input.heroSlot)
+          : existing?.heroSlot ?? 0,
     sortOrder:
       input.sortOrder !== undefined && Number.isFinite(Number(input.sortOrder))
         ? Math.round(Number(input.sortOrder))
@@ -502,6 +508,11 @@ function updateGame(db, id, patch) {
   const existing = getGameById(db, id);
   if (!existing) return null;
   const rec = buildGameRecord(patch, existing);
+  if (rec.kind === 'external' && !rec.externalUrl) {
+    const err = new Error('External game requires externalUrl');
+    err.code = 'INVALID_EXTERNAL_URL';
+    throw err;
+  }
   const ts = nowIso();
 
   runTx(db, () => {
@@ -793,14 +804,21 @@ function approveSubmissionTx(db, id, overrides = {}) {
 }
 
 function rejectSubmission(db, id) {
-  const sub = getSubmissionById(db, id);
-  if (!sub) return null;
-  db.prepare(`
-    UPDATE submissions
-    SET status = 'rejected', reviewed_at = ?
-    WHERE id = ?
-  `).run(nowIso(), sub.id);
-  return getSubmissionById(db, sub.id);
+  return runTx(db, () => {
+    const sub = getSubmissionById(db, id);
+    if (!sub) return null;
+    if (sub.status !== 'pending') {
+      const err = new Error(`Submission is already ${sub.status}`);
+      err.code = 'ALREADY_REVIEWED';
+      throw err;
+    }
+    db.prepare(`
+      UPDATE submissions
+      SET status = 'rejected', reviewed_at = ?
+      WHERE id = ?
+    `).run(nowIso(), sub.id);
+    return getSubmissionById(db, sub.id);
+  });
 }
 
 function getSettings(db) {
@@ -855,6 +873,10 @@ function deleteSession(db, tokenHash) {
   db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(String(tokenHash));
 }
 
+function deleteOtherSessions(db, keepTokenHash) {
+  db.prepare('DELETE FROM sessions WHERE token_hash != ?').run(String(keepTokenHash));
+}
+
 function pruneExpiredSessions(db, now = Date.now()) {
   db.prepare('DELETE FROM sessions WHERE expires_at <= ?').run(Number(now));
 }
@@ -882,6 +904,7 @@ module.exports = {
   createSession,
   getSession,
   deleteSession,
+  deleteOtherSessions,
   pruneExpiredSessions,
   normalizeUrlForCompare,
 };

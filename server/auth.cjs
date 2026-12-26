@@ -5,6 +5,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const net = require('node:net');
 const dbMod = require('./db.cjs');
+const fetcherMod = require('./metadataFetcher.cjs');
 
 const SESSION_COOKIE_NAME = 'game_admin_sid';
 const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -146,7 +147,7 @@ function authenticateRequest(db, req) {
   return { tokenHash, session };
 }
 
-function verifySameOrigin(req) {
+function verifySameOrigin(req, { requireHttps = false } = {}) {
   const method = String(req?.method || 'GET').toUpperCase();
   if (method === 'GET' || method === 'HEAD' || method === 'OPTIONS') {
     return true;
@@ -154,51 +155,35 @@ function verifySameOrigin(req) {
   const host = String(req?.headers?.host || '').trim().toLowerCase();
   if (!host) return false;
 
-  const origin = req?.headers?.origin;
-  if (origin) {
+  const xfProto = String(req?.headers?.['x-forwarded-proto'] || '')
+    .split(',')[0]
+    .trim()
+    .toLowerCase();
+  const mustBeHttps = requireHttps || xfProto === 'https';
+
+  const checkUrl = (raw) => {
     try {
-      const parsed = new URL(origin);
+      const parsed = new URL(raw);
+      if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return false;
+      if (mustBeHttps && parsed.protocol !== 'https:') return false;
       return parsed.host.toLowerCase() === host;
     } catch {
       return false;
     }
-  }
+  };
+
+  const origin = req?.headers?.origin;
+  if (origin) return checkUrl(origin);
 
   const referer = req?.headers?.referer;
-  if (referer) {
-    try {
-      const parsed = new URL(referer);
-      return parsed.host.toLowerCase() === host;
-    } catch {
-      return false;
-    }
-  }
+  if (referer) return checkUrl(referer);
 
-  return false;
-}
-
-function isPrivateIpQuick(ip) {
-  const clean = String(ip || '').trim().replace(/^::ffff:/i, '');
-  if (!clean) return true;
-  if (clean === '::1' || clean.startsWith('fe80:') || clean.startsWith('fc') || clean.startsWith('fd')) {
-    return true;
-  }
-  const parts = clean.split('.').map(Number);
-  if (parts.length === 4 && parts.every((n) => Number.isInteger(n) && n >= 0 && n <= 255)) {
-    const [a, b] = parts;
-    if (a === 10 || a === 127 || a === 0) return true;
-    if (a === 192 && b === 168) return true;
-    if (a === 172 && b >= 16 && b <= 31) return true;
-    if (a === 169 && b === 254) return true;
-  }
   return false;
 }
 
 function normalizeIp(raw) {
   const trimmed = String(raw || '').trim();
   if (!trimmed) return null;
-  const unwrapped = trimmed.replace(/^::ffff:/i, '');
-  if (net.isIP(unwrapped)) return unwrapped;
   if (net.isIP(trimmed)) return trimmed;
   return null;
 }
@@ -215,7 +200,7 @@ function extractClientIp(req) {
       .map((s) => normalizeIp(s))
       .filter(Boolean);
     for (let i = candidates.length - 1; i >= 0; i -= 1) {
-      if (!isPrivateIpQuick(candidates[i])) {
+      if (!fetcherMod.isPrivateOrReservedIp(candidates[i])) {
         return candidates[i];
       }
     }

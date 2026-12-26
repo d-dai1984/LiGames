@@ -213,7 +213,14 @@ test('full lifecycle: health, games, async submission + email, admin login/CSRF,
       });
       assert.equal(delBuiltin.status, 400);
 
-      // 11. Change password deletes bootstrap file
+      // 11. Change password deletes bootstrap file AND revokes other sessions
+      const secondLogin = await fetch(`${baseUrl}/api/admin/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Origin: baseUrl },
+        body: JSON.stringify({ password: bootPw }),
+      });
+      const secondCookie = secondLogin.headers.get('set-cookie').split(';')[0];
+
       const pwRes = await fetch(`${baseUrl}/api/admin/password`, {
         method: 'PUT',
         headers: adminHeaders,
@@ -221,6 +228,79 @@ test('full lifecycle: health, games, async submission + email, admin login/CSRF,
       });
       assert.equal(pwRes.status, 200);
       assert.equal(fs.existsSync(bootstrapFilePath), false);
+
+      const secondSessionAfterPw = await fetch(`${baseUrl}/api/admin/submissions`, {
+        headers: { Cookie: secondCookie },
+      });
+      assert.equal(secondSessionAfterPw.status, 401);
+
+      // 12. Rejecting an already-approved submission returns 409
+      const rejectApproved = await fetch(`${baseUrl}/api/admin/submissions/${subJson.id}/reject`, {
+        method: 'POST',
+        headers: adminHeaders,
+        body: JSON.stringify({}),
+      });
+      assert.equal(rejectApproved.status, 409);
+
+      // 13. PATCH with blank externalUrl on external game returns 400; malformed URI returns 400
+      const blankUrlPatch = await fetch(`${baseUrl}/api/admin/games/tank-battle`, {
+        method: 'PATCH',
+        headers: adminHeaders,
+        body: JSON.stringify({ externalUrl: '' }),
+      });
+      assert.equal(blankUrlPatch.status, 400);
+
+      const malformedId = await fetch(`${baseUrl}/api/admin/games/%E0%A4%A`, {
+        method: 'PATCH',
+        headers: adminHeaders,
+        body: JSON.stringify({ title: 'x' }),
+      });
+      assert.equal(malformedId.status, 400);
+
+      // 14. Hiding a hero game clears heroSlot; whitespace title does not blank out title
+      const hideHero = await fetch(`${baseUrl}/api/admin/games/tank-battle`, {
+        method: 'PATCH',
+        headers: adminHeaders,
+        body: JSON.stringify({ status: 'hidden', title: '   ' }),
+      });
+      assert.equal(hideHero.status, 200);
+      const hiddenJson = await hideHero.json();
+      assert.equal(hiddenJson.game.heroSlot, 0);
+      assert.equal(hiddenJson.game.title, '梦想坦克世界');
+    },
+  );
+});
+
+test('deploy.sh sets executable chmod 700 on start.sh and vite proxy does not rewrite Host via changeOrigin', () => {
+  const deploySrc = fs.readFileSync(path.resolve('scripts/deploy.sh'), 'utf8');
+  assert.match(deploySrc, /start\.sh[\s\S]{0,120}chmod 700|mode="700"/);
+  const viteSrc = fs.readFileSync(path.resolve('vite.config.ts'), 'utf8');
+  assert.doesNotMatch(viteSrc, /changeOrigin\s*:\s*true/);
+});
+
+test('worker drains >22 queued submissions from SQLite without stranding and close() awaits in-flight jobs', async () => {
+  const dbMod = require('../db.cjs');
+  await withServer(
+    {
+      fetchImpl: async (url) => {
+        await new Promise((r) => setTimeout(r, 5));
+        return new Response(`<html><head><title>Game ${url}</title></head></html>`, {
+          status: 200,
+          headers: { 'content-type': 'text/html' },
+        });
+      },
+    },
+    async ({ app }) => {
+      for (let i = 1; i <= 25; i += 1) {
+        const sub = dbMod.createSubmission(app.db, {
+          rawUrl: `https://burst-${i}.example.com/`,
+          normalizedUrl: `https://burst-${i}.example.com/`,
+        });
+        app.worker.enqueue(sub.id, { sendEmail: false });
+      }
+      await app.worker.drain();
+      const remaining = dbMod.listPendingFetchSubmissions(app.db);
+      assert.equal(remaining.length, 0);
     },
   );
 });

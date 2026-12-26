@@ -114,6 +114,26 @@ test('verifySameOrigin accepts same-origin requests and rejects cross-origin sta
     }),
     false,
   );
+  assert.equal(
+    authMod.verifySameOrigin(
+      {
+        method: 'POST',
+        headers: { host: 'game.divis.vip', origin: 'http://game.divis.vip' },
+      },
+      { requireHttps: true },
+    ),
+    false,
+  );
+});
+
+test('extractClientIp skips CGNAT and hex IPv4-mapped IPv6 in X-Forwarded-For', () => {
+  assert.equal(
+    authMod.extractClientIp({
+      headers: { 'x-forwarded-for': '203.0.113.5, 100.64.0.1, ::ffff:7f00:1' },
+      socket: { remoteAddress: '127.0.0.1' },
+    }),
+    '203.0.113.5',
+  );
 });
 
 test('extractClientIp prefers X-Real-IP and falls back safely; rateLimiter enforces window', () => {

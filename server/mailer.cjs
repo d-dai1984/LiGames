@@ -1,6 +1,7 @@
 'use strict';
 
 const tls = require('node:tls');
+const fetcherMod = require('./metadataFetcher.cjs');
 
 function sanitizeHeaderValue(val) {
   return String(val || '').replace(/[\r\n]+/g, ' ').trim();
@@ -192,28 +193,60 @@ async function sendWebhookNotification({
   webhookUrl,
   webhookToken = '',
   payload,
-  fetchImpl = globalThis.fetch,
+  fetchImpl = null,
+  dnsLookupImpl = null,
   timeoutMs = 8000,
 }) {
   const url = String(webhookUrl || '').trim();
   if (!url) throw new Error('Webhook URL is not configured');
   const parsed = new URL(url);
-  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
-    throw new Error('Webhook URL must use http or https');
+  if (parsed.protocol !== 'https:') {
+    throw new Error('Webhook URL must use https');
   }
+  const records = await fetcherMod.assertPublicHost(parsed.hostname, dnsLookupImpl);
+
   const headers = { 'Content-Type': 'application/json' };
   if (webhookToken) {
     headers.Authorization = `Bearer ${webhookToken}`;
   }
-  const res = await fetchImpl(url, {
+  const bodyStr = JSON.stringify(payload);
+
+  if (fetchImpl) {
+    const res = await fetchImpl(url, {
+      method: 'POST',
+      redirect: 'manual',
+      signal: AbortSignal.timeout(timeoutMs),
+      headers,
+      body: bodyStr,
+    });
+    if (res.status >= 300 && res.status < 400) {
+      try {
+        await res.body?.cancel?.();
+      } catch {}
+      throw new Error(`Webhook redirect blocked (HTTP ${res.status})`);
+    }
+    if (!res.ok) {
+      const snippet = (await res.text().catch(() => '')).slice(0, 160);
+      throw new Error(`Webhook HTTP ${res.status}${snippet ? `: ${snippet}` : ''}`);
+    }
+    return { ok: true };
+  }
+
+  const resp = await fetcherMod.pinnedRequest({
+    url,
     method: 'POST',
-    signal: AbortSignal.timeout(timeoutMs),
     headers,
-    body: JSON.stringify(payload),
+    body: bodyStr,
+    pinnedRecord: records[0],
+    timeoutMs,
+    maxBytes: 16 * 1024,
   });
-  if (!res.ok) {
-    const snippet = (await res.text().catch(() => '')).slice(0, 160);
-    throw new Error(`Webhook HTTP ${res.status}${snippet ? `: ${snippet}` : ''}`);
+  if (resp.status >= 300 && resp.status < 400) {
+    throw new Error(`Webhook redirect blocked (HTTP ${resp.status})`);
+  }
+  if (!resp.ok) {
+    const snippet = resp.buffer.toString('utf8').slice(0, 160);
+    throw new Error(`Webhook HTTP ${resp.status}${snippet ? `: ${snippet}` : ''}`);
   }
   return { ok: true };
 }
@@ -236,7 +269,8 @@ async function notifyNewSubmission({
   submission,
   reviewUrl = 'https://game.divis.vip/admin.html',
   smtpImpl = sendSmtpTlsMail,
-  fetchImpl = globalThis.fetch,
+  fetchImpl = null,
+  dnsLookupImpl = null,
 }) {
   if (String(settings?.notify_enabled || 'true') === 'false') {
     return { status: 'skipped', channel: null, error: null };
@@ -291,6 +325,7 @@ async function notifyNewSubmission({
       webhookToken: settings.notify_webhook_token || '',
       payload: webhookPayload,
       fetchImpl,
+      dnsLookupImpl,
     });
     return { status: 'sent', channel: 'webhook', error: null };
   };
@@ -348,7 +383,8 @@ async function sendTestNotification({
   channel = null,
   reviewUrl = 'https://game.divis.vip/admin.html',
   smtpImpl = sendSmtpTlsMail,
-  fetchImpl = globalThis.fetch,
+  fetchImpl = null,
+  dnsLookupImpl = null,
 }) {
   const effectiveSettings = {
     ...settings,
@@ -368,6 +404,7 @@ async function sendTestNotification({
     reviewUrl,
     smtpImpl,
     fetchImpl,
+    dnsLookupImpl,
   });
   return {
     ok: res.status === 'sent',

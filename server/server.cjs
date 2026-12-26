@@ -2,6 +2,7 @@
 
 const http = require('node:http');
 const fs = require('node:fs');
+const net = require('node:net');
 const dbMod = require('./db.cjs');
 const authMod = require('./auth.cjs');
 const fetcherMod = require('./metadataFetcher.cjs');
@@ -74,12 +75,13 @@ function createSubmissionWorker({
 }) {
   const queue = [];
   const queuedIds = new Set();
-  let active = 0;
+  const activeIds = new Set();
+  const inFlightPromises = new Set();
   let closing = false;
   const idleWaiters = [];
 
   function notifyIdleIfDone() {
-    if (active === 0 && queue.length === 0) {
+    if (activeIds.size === 0 && queue.length === 0) {
       while (idleWaiters.length > 0) {
         idleWaiters.shift()();
       }
@@ -103,22 +105,27 @@ function createSubmissionWorker({
       dnsLookupImpl,
     });
 
+    const latest = dbMod.getSubmissionById(db, submissionId);
+    if (!latest || latest.status !== 'pending') return;
+
     const updated = dbMod.updateSubmission(db, submissionId, {
-      fetchedTitle: meta.fetchedTitle,
-      fetchedDescription: meta.fetchedDescription,
-      fetchedCoverUrl: meta.fetchedCoverUrl,
-      detectedLaunchMode: meta.detectedLaunchMode,
+      fetchedTitle: meta.fetchedTitle ?? latest.fetchedTitle,
+      fetchedDescription: meta.fetchedDescription ?? latest.fetchedDescription,
+      fetchedCoverUrl: meta.fetchedCoverUrl ?? latest.fetchedCoverUrl,
+      detectedLaunchMode:
+        meta.fetchStatus === 'ok' ? meta.detectedLaunchMode : latest.detectedLaunchMode,
       fetchStatus: meta.fetchStatus,
       fetchError: meta.fetchError,
     });
 
-    if (sendEmail && updated && updated.status === 'pending') {
+    if (sendEmail && updated && updated.status === 'pending' && updated.emailStatus === 'pending') {
       const mailRes = await mailerMod.notifyNewSubmission({
         settings,
         submission: updated,
         reviewUrl,
         smtpImpl,
         fetchImpl,
+        dnsLookupImpl,
       });
       dbMod.updateSubmission(db, submissionId, {
         emailStatus: mailRes.status,
@@ -127,12 +134,27 @@ function createSubmissionWorker({
     }
   }
 
+  function pullPendingFromDb() {
+    if (closing || queue.length >= MAX_WORKER_QUEUE) return;
+    const rows = dbMod.listPendingFetchSubmissions(db);
+    for (const row of rows) {
+      if (queue.length >= MAX_WORKER_QUEUE) break;
+      if (activeIds.has(row.id) || queuedIds.has(row.id)) continue;
+      queuedIds.add(row.id);
+      queue.push({ submissionId: row.id, sendEmail: row.emailStatus === 'pending' });
+    }
+  }
+
   function pump() {
-    while (!closing && active < MAX_WORKER_CONCURRENCY && queue.length > 0) {
+    if (!closing && queue.length === 0 && activeIds.size < MAX_WORKER_CONCURRENCY) {
+      pullPendingFromDb();
+    }
+    while (!closing && activeIds.size < MAX_WORKER_CONCURRENCY && queue.length > 0) {
       const item = queue.shift();
       queuedIds.delete(item.submissionId);
-      active += 1;
-      processOne(item)
+      if (activeIds.has(item.submissionId)) continue;
+      activeIds.add(item.submissionId);
+      const p = processOne(item)
         .catch((err) => {
           console.error('[worker] submission job failed:', item.submissionId, err);
           try {
@@ -143,45 +165,79 @@ function createSubmissionWorker({
           } catch {}
         })
         .finally(() => {
-          active -= 1;
-          pump();
+          activeIds.delete(item.submissionId);
+          inFlightPromises.delete(p);
+          if (!closing) {
+            pump();
+          }
           notifyIdleIfDone();
         });
+      inFlightPromises.add(p);
     }
     notifyIdleIfDone();
   }
 
   function enqueue(submissionId, { sendEmail = true } = {}) {
     if (closing) return false;
-    if (queuedIds.has(submissionId)) return true;
-    if (queue.length >= MAX_WORKER_QUEUE) return false;
+    if (activeIds.has(submissionId) || queuedIds.has(submissionId)) return true;
+    if (queue.length >= MAX_WORKER_QUEUE) {
+      // Submission stays pending in SQLite and will be pulled by pump() once capacity frees up
+      return false;
+    }
     queuedIds.add(submissionId);
     queue.push({ submissionId, sendEmail });
     pump();
     return true;
   }
 
+  function isActive(submissionId) {
+    return activeIds.has(submissionId);
+  }
+
+  function lockForInlineFetch(submissionId) {
+    if (activeIds.has(submissionId)) return false;
+    activeIds.add(submissionId);
+    return true;
+  }
+
+  function unlockInlineFetch(submissionId) {
+    activeIds.delete(submissionId);
+    if (!closing) pump();
+    notifyIdleIfDone();
+  }
+
   function recoverPending() {
-    const pending = dbMod.listPendingFetchSubmissions(db);
-    for (const sub of pending) {
-      enqueue(sub.id, { sendEmail: sub.emailStatus === 'pending' });
-    }
+    pullPendingFromDb();
+    pump();
   }
 
   function drain() {
-    if (active === 0 && queue.length === 0) return Promise.resolve();
+    if (activeIds.size === 0 && queue.length === 0) return Promise.resolve();
     return new Promise((resolve) => {
       idleWaiters.push(resolve);
     });
   }
 
-  function stop() {
+  async function stopAndAwait(timeoutMs = 5000) {
     closing = true;
     queue.length = 0;
     queuedIds.clear();
+    if (inFlightPromises.size === 0) return;
+    await Promise.race([
+      Promise.allSettled(Array.from(inFlightPromises)),
+      new Promise((resolve) => setTimeout(resolve, timeoutMs)),
+    ]);
   }
 
-  return { enqueue, recoverPending, drain, stop };
+  return {
+    enqueue,
+    isActive,
+    lockForInlineFetch,
+    unlockInlineFetch,
+    recoverPending,
+    drain,
+    stopAndAwait,
+  };
 }
 
 function sanitizeSettingsForClient(settings) {
@@ -209,7 +265,7 @@ function createAppServer({
   bootstrapFilePath = process.env.ADMIN_BOOTSTRAP_FILE || '/site/data/admin-bootstrap.txt',
   reviewUrl = process.env.ADMIN_REVIEW_URL || 'https://game.divis.vip/admin.html',
   secureCookies = process.env.INSECURE_COOKIES !== 'true',
-  fetchImpl = globalThis.fetch,
+  fetchImpl = null,
   dnsLookupImpl = null,
   smtpImpl = mailerMod.sendSmtpTlsMail,
 } = {}) {
@@ -313,8 +369,8 @@ function createAppServer({
 
     // 4. Admin routes
     if (pathname.startsWith('/api/admin/')) {
-      // Enforce same-origin on all state-changing admin requests
-      if (!authMod.verifySameOrigin(req)) {
+      // Enforce same-origin (and HTTPS scheme when secureCookies enabled) on all state-changing admin requests
+      if (!authMod.verifySameOrigin(req, { requireHttps: secureCookies })) {
         return sendJson(res, 403, { ok: false, error: 'Forbidden: cross-origin request rejected' });
       }
 
@@ -385,8 +441,9 @@ function createAppServer({
           return sendJson(res, 401, { ok: false, error: '当前口令不正确' });
         }
         dbMod.setSettings(db, { admin_password_hash: authMod.hashPassword(newPassword) });
+        dbMod.deleteOtherSessions(db, authed.tokenHash);
         authMod.clearBootstrapFile(bootstrapFilePath);
-        return sendJson(res, 200, { ok: true, bootstrapActive: false });
+        return sendJson(res, 200, { ok: true, bootstrapActive: fs.existsSync(bootstrapFilePath) });
       }
 
       // Submissions list
@@ -408,25 +465,37 @@ function createAppServer({
         }
 
         if (action === 'refetch') {
-          const settings = dbMod.getSettings(db);
-          dbMod.updateSubmission(db, subId, { fetchStatus: 'fetching', fetchError: null });
-          const meta = await fetcherMod.fetchSubmissionMetadata({
-            url: sub.normalizedUrl,
-            coversDir,
-            fallbackUrl: settings.cover_fallback_url || '',
-            fallbackToken: settings.cover_fallback_token || '',
-            fetchImpl,
-            dnsLookupImpl,
-          });
-          const updated = dbMod.updateSubmission(db, subId, {
-            fetchedTitle: meta.fetchedTitle ?? sub.fetchedTitle,
-            fetchedDescription: meta.fetchedDescription ?? sub.fetchedDescription,
-            fetchedCoverUrl: meta.fetchedCoverUrl ?? sub.fetchedCoverUrl,
-            detectedLaunchMode: meta.detectedLaunchMode,
-            fetchStatus: meta.fetchStatus,
-            fetchError: meta.fetchError,
-          });
-          return sendJson(res, 200, { ok: true, submission: updated });
+          if (sub.status !== 'pending') {
+            return sendJson(res, 409, { ok: false, error: '仅待审核状态的投稿可重新抓取' });
+          }
+          if (!worker.lockForInlineFetch(subId)) {
+            return sendJson(res, 409, { ok: false, error: '该投稿正在抓取中，请稍候刷新' });
+          }
+          try {
+            const settings = dbMod.getSettings(db);
+            dbMod.updateSubmission(db, subId, { fetchStatus: 'fetching', fetchError: null });
+            const meta = await fetcherMod.fetchSubmissionMetadata({
+              url: sub.normalizedUrl,
+              coversDir,
+              fallbackUrl: settings.cover_fallback_url || '',
+              fallbackToken: settings.cover_fallback_token || '',
+              fetchImpl,
+              dnsLookupImpl,
+            });
+            const latest = dbMod.getSubmissionById(db, subId);
+            const updated = dbMod.updateSubmission(db, subId, {
+              fetchedTitle: meta.fetchedTitle ?? latest.fetchedTitle,
+              fetchedDescription: meta.fetchedDescription ?? latest.fetchedDescription,
+              fetchedCoverUrl: meta.fetchedCoverUrl ?? latest.fetchedCoverUrl,
+              detectedLaunchMode:
+                meta.fetchStatus === 'ok' ? meta.detectedLaunchMode : latest.detectedLaunchMode,
+              fetchStatus: meta.fetchStatus,
+              fetchError: meta.fetchError,
+            });
+            return sendJson(res, 200, { ok: true, submission: updated });
+          } finally {
+            worker.unlockInlineFetch(subId);
+          }
         }
 
         if (action === 'approve') {
@@ -448,8 +517,13 @@ function createAppServer({
         }
 
         if (action === 'reject') {
-          const rejected = dbMod.rejectSubmission(db, subId);
-          return sendJson(res, 200, { ok: true, submission: rejected });
+          try {
+            const rejected = dbMod.rejectSubmission(db, subId);
+            return sendJson(res, 200, { ok: true, submission: rejected });
+          } catch (err) {
+            const code = err.code === 'ALREADY_REVIEWED' ? 409 : 400;
+            return sendJson(res, code, { ok: false, error: err.message });
+          }
         }
       }
 
@@ -485,10 +559,19 @@ function createAppServer({
       // Admin single game patch / delete
       const gameIdMatch = pathname.match(/^\/api\/admin\/games\/([^/]+)$/);
       if (gameIdMatch) {
-        const gameId = decodeURIComponent(gameIdMatch[1]);
+        let gameId;
+        try {
+          gameId = decodeURIComponent(gameIdMatch[1]);
+        } catch {
+          return sendJson(res, 400, { ok: false, error: '无效的游戏 ID' });
+        }
         if (method === 'PATCH') {
+          const existing = dbMod.getGameById(db, gameId);
+          if (!existing) {
+            return sendJson(res, 404, { ok: false, error: '游戏不存在' });
+          }
           const patch = await readJsonBody(req);
-          if (patch.externalUrl) {
+          if (existing.kind === 'external' && patch.externalUrl !== undefined) {
             const norm = fetcherMod.normalizePublicUrl(patch.externalUrl);
             if (!norm) {
               return sendJson(res, 400, { ok: false, error: '游戏链接必须是有效的公网 http/https 地址' });
@@ -496,9 +579,6 @@ function createAppServer({
             patch.externalUrl = norm;
           }
           const updated = dbMod.updateGame(db, gameId, patch);
-          if (!updated) {
-            return sendJson(res, 404, { ok: false, error: '游戏不存在' });
-          }
           return sendJson(res, 200, { ok: true, game: updated });
         }
         if (method === 'DELETE') {
@@ -559,7 +639,21 @@ function createAppServer({
         if (body.notifyMode === 'auto' || body.notifyMode === 'smtp' || body.notifyMode === 'webhook') {
           patch.notify_mode = body.notifyMode;
         }
-        if (body.smtpHost !== undefined) patch.smtp_host = String(body.smtpHost || '').trim();
+        if (body.smtpHost !== undefined) {
+          const host = String(body.smtpHost || '').trim();
+          if (host) {
+            const lower = host.toLowerCase().replace(/^\[|\]$/g, '');
+            if (
+              lower === 'localhost' ||
+              lower.endsWith('.local') ||
+              lower.endsWith('.internal') ||
+              (net.isIP(lower) && fetcherMod.isPrivateOrReservedIp(lower))
+            ) {
+              return sendJson(res, 400, { ok: false, error: 'SMTP 服务器不能是本机或私网地址' });
+            }
+          }
+          patch.smtp_host = host;
+        }
         if (body.smtpPort !== undefined) {
           const p = Number(body.smtpPort);
           if (Number.isInteger(p) && p > 0 && p <= 65535) patch.smtp_port = String(p);
@@ -571,8 +665,11 @@ function createAppServer({
         if (body.notifyTo !== undefined) patch.notify_to = String(body.notifyTo || '').trim();
         if (body.notifyWebhookUrl !== undefined) {
           const wh = String(body.notifyWebhookUrl || '').trim();
-          if (wh && !fetcherMod.normalizePublicUrl(wh)) {
-            return sendJson(res, 400, { ok: false, error: 'Webhook URL 必须是有效的公网 http/https 地址' });
+          if (wh) {
+            const normWh = fetcherMod.normalizePublicUrl(wh);
+            if (!normWh || !normWh.startsWith('https://')) {
+              return sendJson(res, 400, { ok: false, error: 'Webhook URL 必须是有效的公网 HTTPS 地址' });
+            }
           }
           patch.notify_webhook_url = wh;
         }
@@ -603,6 +700,7 @@ function createAppServer({
           reviewUrl,
           smtpImpl,
           fetchImpl,
+          dnsLookupImpl,
         });
         return sendJson(res, result.ok ? 200 : 502, result);
       }
@@ -626,16 +724,12 @@ function createAppServer({
     });
   });
 
-  function close() {
-    worker.stop();
-    return new Promise((resolve) => {
-      server.close(() => {
-        try {
-          db.close();
-        } catch {}
-        resolve();
-      });
-    });
+  async function close() {
+    await new Promise((resolve) => server.close(resolve));
+    await worker.stopAndAwait(5000);
+    try {
+      db.close();
+    } catch {}
   }
 
   return { server, db, worker, close };
