@@ -1,5 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { ZooCoverScreen } from '../apps/decibel-zoo/ZooCoverScreen';
 import { describe, expect, it } from 'vitest';
 import { resolveSessionEffectiveDb } from '../apps/decibel-zoo/DecibelZooApp';
 
@@ -25,14 +28,22 @@ describe('Decibel Zoo start cover screen gating', () => {
   });
 
   it('displays title and start CTA on ZooCoverScreen without spoiling hidden easter egg triggers', () => {
-    const coverPath = path.resolve(
-      process.cwd(),
-      'src/apps/decibel-zoo/ZooCoverScreen.tsx',
-    );
-    const source = fs.readFileSync(coverPath, 'utf8');
+    const noop = () => {};
+    const source = renderToStaticMarkup(createElement(ZooCoverScreen, {
+      isFullscreen: false,
+      discoveredEggsCount: 0,
+      totalEggsCount: 8,
+      phoneCount: 0,
+      onStartGame: noop,
+      onOpenQrModal: noop,
+      onOpenEggs: noop,
+      onBackToHub: noop,
+      onToggleFullscreen: noop,
+    }));
 
     expect(source).toContain('分贝疯狂动物园');
     expect(source).toContain('开始游戏');
+    expect(source).toContain('扫码开麦');
 
     const forbiddenSpoilers = [
       '三指',

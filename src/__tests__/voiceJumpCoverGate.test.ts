@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { getCoverQrEntryLabel } from '../apps/voice-jump/VoiceJumpCoverScreen';
 import { VoiceJumpSessionCoordinator } from '../apps/voice-jump/sessionCoordinator';
 import {
   JUMP_BASE_DISTANCE_M,
@@ -124,5 +125,16 @@ describe('Voice Jump pre-start Cover Screen gate', () => {
     expect(coord.isStarted()).toBe(false);
     expect(coord.getSnapshot().runners[0].currentBlockIndex).toBe(0);
     expect(coord.getSnapshot().runners[0].distanceM).toBe(0);
+  });
+
+  it('formats the Cover Page QR mic entry label and connected phone badge cleanly', () => {
+    expect(getCoverQrEntryLabel(0)).toEqual({
+      mainLabel: '扫码开麦',
+      badgeText: null,
+    });
+    expect(getCoverQrEntryLabel(2)).toEqual({
+      mainLabel: '扫码开麦',
+      badgeText: '已连 2 台',
+    });
   });
 });

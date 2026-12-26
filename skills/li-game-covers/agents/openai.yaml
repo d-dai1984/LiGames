@@ -1,0 +1,4 @@
+interface:
+  display_name: "Li Games 游戏封面"
+  short_description: "设计全景推荐图和渐变小卡，保存 Figma 节点与跨窗口交接清单"
+  default_prompt: "用 $li-game-covers 更新指定游戏的 Hero 或小卡，核对 Figma 并更新交接清单，先不发布。"

@@ -199,7 +199,7 @@ export function DecibelZooApp() {
     source: 'idle',
   });
 
-  const phoneJoinUrl = buildPhoneJoinUrl(roomId);
+  const phoneJoinUrl = buildPhoneJoinUrl(roomId, 'decibel-zoo');
 
   // Sync active lead animal's differentiated vocal profile to spring engine
   useEffect(() => {
@@ -925,10 +925,12 @@ export function DecibelZooApp() {
         <ZooCoverScreen
           exiting={sessionPhase === 'starting'}
           isFullscreen={isFullscreen}
-          fullscreenScaleStyle={hudFullscreenStyle}
+          modalOpen={qrModalOpen || eggModalOpen}
+          onOpenQrModal={() => setQrModalOpen(true)}
+          onOpenEggs={() => setEggModalOpen(true)}
           discoveredEggsCount={discoveredEggs.length}
           totalEggsCount={EASTER_EGG_CATALOG.length}
-          phoneConnected={phoneConnected}
+          phoneCount={phoneConnected ? Math.max(1, receiverSnap.connectedPhones) : 0}
           onStartGame={handleStartGame}
           onBackToHub={() => setActiveAppId('game-hub')}
           onToggleFullscreen={() => void toggleFullscreen()}
@@ -1015,10 +1017,11 @@ export function DecibelZooApp() {
       {/* Bright Cream Cartoon Popover Modal for Phone Wireless Mic Pairing */}
       {qrModalOpen && (
         <div
-          className="zoo-qr-modal"
+          className={showCoverOverlay ? 'zoo-qr-modal cover-pairing' : 'zoo-qr-modal'}
           role="dialog"
           aria-modal="true"
           aria-label="手机无线喊麦扫码配对"
+          onKeyDown={(event) => { if (event.key === 'Escape') setQrModalOpen(false); }}
           onClick={() => setQrModalOpen(false)}
         >
           <div
@@ -1032,6 +1035,7 @@ export function DecibelZooApp() {
                 className="zoo-qr-close"
                 onClick={() => setQrModalOpen(false)}
                 aria-label="关闭扫码弹窗"
+                autoFocus
               >
                 ✕
               </button>
@@ -1071,12 +1075,24 @@ export function DecibelZooApp() {
 
               <p className="zoo-qr-note">
                 {receiverSnap.isReceivingLive
-                  ? `🟢 正在实时收音（已连 ${Math.max(1, receiverSnap.connectedPhones)} 台手机 · 已收 ${receiverSnap.packetCount} 包）`
+                  ? `🟢 已连 ${Math.max(1, receiverSnap.connectedPhones)} 台手机，正在收音！`
                   : receiverSnap.connectedPhones > 0
                     ? `🟡 已连 ${receiverSnap.connectedPhones} 台手机，请点手机绿色大按钮开麦！`
-                    : '用手机相机或浏览器扫码，对着吼即可拉长车机上的动物，还能遥控切换 5 只动物！'}
+                    : '用手机扫码，再按提示开启麦克风。'}
               </p>
 
+              {showCoverOverlay && (
+                <button
+                  type="button"
+                  className="toon-btn toon-btn-orange cover-paired-play"
+                  onClick={() => {
+                    setQrModalOpen(false);
+                    handleStartGame();
+                  }}
+                >
+                  ▶ 开始游戏
+                </button>
+              )}
               <div className="zoo-qr-actions">
                 <button
                   type="button"
@@ -1086,10 +1102,11 @@ export function DecibelZooApp() {
                       : 'toon-btn-green'
                   }`}
                   onClick={() => void handleToggleLocalMic()}
+                  disabled={micStatus === 'starting'}
                 >
                   {micStatus === 'active'
                     ? '⏹ 停止本机麦'
-                    : '🎙️ 本机/手机直接开麦'}
+                    : '🎙️ 本机开麦'}
                 </button>
 
                 <button

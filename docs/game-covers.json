@@ -1,0 +1,91 @@
+{
+  "figmaFile": "https://www.figma.com/design/IQY8gA9SxZvzQOYbsBX9G5/Untitled",
+  "lobbyNode": "35:65",
+  "coverBoardNode": "34:49",
+  "carouselNode": "35:75",
+  "revision": 1,
+  "changes": [
+    "tank-battle/hero",
+    "angry-lizi/hero",
+    "decibel-zoo/card",
+    "voice-jump/card",
+    "gesture-christmas-tree/card",
+    "galaxy-particles/card",
+    "midnight-billiards/card",
+    "skywhale/card"
+  ],
+  "covers": [
+    {
+      "gameId": "tank-battle",
+      "slot": "hero",
+      "coverNode": "34:52",
+      "lobbyNode": "35:143",
+      "sourceNode": "37:97",
+      "title": "梦想坦克世界",
+      "description": "算准角度，一炮轰开对手的堡垒",
+      "genre": "回合制炮战",
+      "mode": "单人闯关 · 双人同屏",
+      "cta": "点击开玩"
+    },
+    {
+      "gameId": "angry-lizi",
+      "slot": "hero",
+      "coverNode": "34:57",
+      "lobbyNode": "35:148",
+      "sourceNode": "37:98",
+      "title": "愤怒的理子",
+      "description": "拉满弹弓，击碎木堡救出伙伴",
+      "genre": "物理弹射",
+      "mode": "单人闯关 · 50 关",
+      "cta": "点击开玩"
+    },
+    {
+      "gameId": "decibel-zoo",
+      "slot": "card",
+      "coverNode": "34:63",
+      "lobbyNode": "35:153",
+      "sourceNode": "32:46",
+      "title": "分贝\n动物园"
+    },
+    {
+      "gameId": "voice-jump",
+      "slot": "card",
+      "coverNode": "34:67",
+      "lobbyNode": "35:162",
+      "sourceNode": "32:46",
+      "title": "声浪\n跳跳乐"
+    },
+    {
+      "gameId": "gesture-christmas-tree",
+      "slot": "card",
+      "coverNode": "34:72",
+      "lobbyNode": "35:171",
+      "sourceNode": "32:46",
+      "title": "手势\n圣诞树"
+    },
+    {
+      "gameId": "galaxy-particles",
+      "slot": "card",
+      "coverNode": "34:76",
+      "lobbyNode": "35:180",
+      "sourceNode": "32:46",
+      "title": "星河\n粒子"
+    },
+    {
+      "gameId": "midnight-billiards",
+      "slot": "card",
+      "coverNode": "34:81",
+      "lobbyNode": "35:189",
+      "sourceNode": "32:46",
+      "title": "午夜\n台球"
+    },
+    {
+      "gameId": "skywhale",
+      "slot": "card",
+      "coverNode": "34:85",
+      "lobbyNode": null,
+      "sourceNode": "32:46",
+      "title": "云端\n鲸落"
+    }
+  ]
+}

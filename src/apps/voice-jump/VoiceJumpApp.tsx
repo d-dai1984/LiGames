@@ -509,12 +509,14 @@ export function VoiceJumpApp() {
         backgroundColor: '#3CCBE0',
       }}
     >
-      <ParkourCanvasStage
-        snapshotRef={snapshotRef}
-        confettiBurstRef={confettiBurstRef}
-        renderRevision={renderRevision}
-        onStageTap={handleStageTap}
-      />
+      {hasStarted && (
+        <ParkourCanvasStage
+          snapshotRef={snapshotRef}
+          confettiBurstRef={confettiBurstRef}
+          renderRevision={renderRevision}
+          onStageTap={handleStageTap}
+        />
+      )}
 
       {/* Pre-Game Illustrated Cover Screen (click Start to play) */}
       {!hasStarted && (
@@ -524,12 +526,10 @@ export function VoiceJumpApp() {
           standings={hud.standings}
           phoneCount={phoneCount}
           leaderboardCount={leaderboard.length}
-          micStatus={micStatus}
-          micError={micError}
           isFullscreen={isFullscreen}
           onStartGame={handleStartGame}
           onSelectLocalAnimal={handleSelectLocalAnimal}
-          onToggleLocalMic={() => void handleToggleLocalMic()}
+          modalOpen={qrModalOpen || boardModalOpen}
           onOpenQrModal={() => setQrModalOpen(true)}
           onOpenLeaderboard={() => {
             setLeaderboard(loadLeaderboard());
@@ -896,10 +896,11 @@ export function VoiceJumpApp() {
       {/* Multi-Phone QR Pairing & Local Mic Modal */}
       {qrModalOpen && (
         <div
-          className="zoo-qr-modal"
+          className={!hasStarted ? 'zoo-qr-modal cover-pairing' : 'zoo-qr-modal'}
           role="dialog"
           aria-modal="true"
           aria-label="多手机无线喊麦扫码配对"
+          onKeyDown={(event) => { if (event.key === 'Escape') setQrModalOpen(false); }}
           onClick={() => setQrModalOpen(false)}
         >
           <div className="zoo-qr-card" onClick={(e) => e.stopPropagation()}>
@@ -910,6 +911,7 @@ export function VoiceJumpApp() {
                 className="zoo-qr-close"
                 onClick={() => setQrModalOpen(false)}
                 aria-label="关闭扫码弹窗"
+                autoFocus
               >
                 ✕
               </button>
@@ -947,21 +949,34 @@ export function VoiceJumpApp() {
 
               <p className="zoo-qr-note">
                 {phoneCount >= 2
-                  ? `🛡️ 已连 ${phoneCount} 台手机 · 自动开启 68dB 近嘴抗串音（凑近手机喊麦，过滤邻座笑声）`
+                  ? `已连 ${phoneCount} 台手机，靠近自己的手机喊一喊！`
                   : phoneCount === 1
-                    ? '🟢 已连 1 台手机 · 56dB 轻松远讲模式，更多手机扫码即可同屏竞速！'
-                    : '用 1–4 台手机扫码，每台手机操控一只专属萌宠同屏往前跳，看谁跑得最远！'}
+                    ? '已连 1 台手机，其他小伙伴也可以扫码加入！'
+                    : '用手机扫码，再按提示开启麦克风。最多 4 人一起跳！'}
               </p>
 
+              {!hasStarted && (
+                <button
+                  type="button"
+                  className="toon-btn toon-btn-orange cover-paired-play"
+                  onClick={() => {
+                    setQrModalOpen(false);
+                    handleStartGame();
+                  }}
+                >
+                  ▶ 开始游戏
+                </button>
+              )}
               <div className="zoo-qr-actions">
                 <button
                   type="button"
                   className={`toon-btn ${micStatus === 'active' ? 'toon-btn-orange' : 'toon-btn-green'}`}
                   onClick={() => void handleToggleLocalMic()}
+                  disabled={micStatus === 'starting'}
                 >
                   {micStatus === 'active'
-                    ? '⏹ 停止车机本机麦'
-                    : '🎙️ 车机/电脑直接开麦'}
+                    ? '⏹ 停止本机麦'
+                    : '🎙️ 本机开麦'}
                 </button>
                 <button
                   type="button"

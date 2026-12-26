@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="443 58 786 547" stroke-linecap="round" stroke-linejoin="round">
+  <defs>
+    <!-- 声浪 -->
+    <g id="blue">
+      <path d="M681 165Q675 141 701 138Q725 133 731 157L783 147Q810 141 812 162Q816 181 789 184L737 192L738 197L785 190Q798 189 799 201Q800 214 782 216Q728 222 657 240Q637 245 638 230Q637 220 653 215L690 205L688 196L636 213Q613 222 613 201Q613 185 636 177Z"/>
+      <path d="M637 278Q640 247 661 244Q733 223 792 219Q821 217 824 248Q835 301 764 310Q723 316 680 315Q665 368 620 362C588 359 584 328 611 315Q632 306 637 278Z"/>
+      <path d="M849 178Q863 153 889 172Q924 193 898 212Q887 218 854 204Q837 197 849 178ZM837 230Q844 210 881 224Q906 231 895 249Q886 266 848 257Q825 253 837 230ZM844 292L879 267Q894 259 901 276Q903 284 877 320C853 352 813 315 844 292Z"/>
+      <path fill-rule="evenodd" d="M960 171Q941 137 985 138Q1023 137 1009 170Q1071 164 1054 218Q1046 263 1003 257L949 259L945 301Q945 309 955 306Q977 302 970 324Q966 347 923 344Q894 343 901 298L916 202Q919 174 960 171ZM957 201L955 211L982 208Q1002 206 997 219Q995 226 983 226L953 229L951 237L990 235Q1004 234 1007 220Q1015 197 995 199Z"/>
+      <path d="M958 291C940 265 971 249 988 271L996 280L1018 263C1043 241 1066 277 1036 287L1014 295L1048 311C1087 332 1039 373 1006 348Q979 328 958 291Z"/>
+    </g>
+    <!-- The two 跳 share a letterform, but have separate baselines. -->
+    <g id="hop" fill-rule="evenodd">
+      <path d="M519 417Q520 384 558 377Q612 361 609 403Q608 440 579 445L577 456Q600 450 597 465Q596 475 575 478L574 501Q599 490 602 508Q606 525 532 548Q489 560 498 521Q501 511 514 509L515 477Q514 459 530 461Q542 462 540 481L539 506L548 504L553 447Q509 453 519 417ZM553 418Q566 426 577 415L580 397Q547 396 553 418Z"/>
+      <path d="M638 411L640 399Q641 374 657 376Q671 377 666 409L663 452Q659 517 631 549C608 574 574 541 600 523Q619 504 625 481Q600 496 596 476Q594 462 632 449L633 438Q604 434 608 410Q613 393 638 411Z"/>
+      <path d="M671 389Q674 362 696 367Q713 370 702 419L718 394Q732 377 740 396Q743 421 711 436L700 436L700 443Q745 441 739 478L731 532Q728 555 694 551Q658 548 661 511Z"/>
+    </g>
+    <g id="yellow">
+      <use xlink:href="#hop"/>
+      <use xlink:href="#hop" transform="translate(329 66) scale(.833 .867)"/>
+    </g>
+    <g id="orange">
+      <path d="M962 403Q964 375 992 374Q1046 372 1070 358Q1098 344 1104 372Q1110 396 1081 400L1005 408Q999 410 998 434L1020 433Q1024 403 1059 411Q1076 411 1075 427Q1145 416 1145 454Q1146 492 1077 490L1072 531Q1066 578 1017 570Q964 563 992 528Q1003 516 1016 523Q1026 528 1027 512L1028 484L984 469Q951 467 955 440Z"/>
+      <path d="M954 508Q980 472 995 480Q1019 493 980 534C960 555 935 535 954 508ZM1086 497Q1096 484 1124 501Q1176 534 1154 556Q1126 579 1104 544Q1075 509 1086 497Z"/>
+    </g>
+    <path id="wing" d="M629 280Q616 251 571 243C541 239 513 197 494 223Q481 244 512 276Q490 300 528 317Q524 344 560 344Q598 343 629 280Z"/>
+    <g id="wings">
+      <use xlink:href="#wing"/>
+      <use xlink:href="#wing" transform="translate(1675 4) scale(-1 1)"/>
+    </g>
+    <path id="star" d="M-9-30Q0-49 9-30L17-16L35-13Q46-10 37 2L24 15L26 34Q26 46 14 40L0 33L-16 40Q-29 45-26 28L-24 14L-38 0Q-47-12-32-14L-17-16Z"/>
+    <g id="stars">
+      <use xlink:href="#star" transform="translate(847 117) scale(.91)"/>
+      <use xlink:href="#star" transform="translate(491 379) rotate(-23) scale(.66)"/>
+      <use xlink:href="#star" transform="translate(1174 392) rotate(6) scale(.86)"/>
+    </g>
+    <g id="shape">
+      <path d="M523 416L622 314L650 200L845 157L1014 199L1042 309L1086 412L1091 448L1092 506L994 510L786 496L549 514Z"/>
+      <use xlink:href="#blue"/><use xlink:href="#yellow"/><use xlink:href="#orange"/>
+    </g>
+    <g id="smile">
+      <path fill="none" stroke="#2e1723" stroke-width="6" d="M-52-10Q-39-31-25-10M24-10Q36-31 50-10"/>
+      <path fill="#471426" d="M-22-6Q1-3 22-6Q23 26 0 28Q-21 25-22-6"/>
+      <path fill="#ff7086" d="M-15 19Q-6-2 16 14Q3 37-15 19"/>
+      <g fill="#ff8ca3"><ellipse cx="-54" cy="6" rx="13" ry="7"/><ellipse cx="53" cy="6" rx="13" ry="7"/></g>
+    </g>
+    <g id="paw" fill="#d83c1c" stroke="#fff6ce" stroke-width="2">
+      <ellipse cx="0" cy="1" rx="16" ry="15"/>
+      <ellipse cx="-18" cy="-16" rx="5.5" ry="7"/><ellipse cx="-7" cy="-24" rx="6" ry="8"/>
+      <ellipse cx="7" cy="-24" rx="6" ry="8"/><ellipse cx="18" cy="-16" rx="5.5" ry="7"/>
+    </g>
+  </defs>
+  <g fill="#fffdf5" stroke="#fffdf5">
+    <use xlink:href="#shape" stroke-width="43"/>
+    <use xlink:href="#wings" stroke-width="34"/>
+    <use xlink:href="#stars" stroke-width="30"/>
+  </g>
+  <use xlink:href="#wings" fill="#fbfaff" stroke="#2a2069" stroke-width="14"/>
+  <path d="M509 272Q531 289 570 284Q548 306 531 313Q550 322 578 310M1166 276Q1144 293 1105 288Q1127 310 1144 317Q1125 326 1097 314" stroke="#dddbff" stroke-width="9" fill="none"/>
+  <use xlink:href="#shape" fill="#2a2069" stroke="#2a2069" stroke-width="23"/>
+  <use xlink:href="#blue" fill="#10e4f6"/>
+  <use xlink:href="#smile" transform="translate(738 272) rotate(-13) scale(1.08)"/>
+  <use xlink:href="#yellow" fill="#ffcf16"/>
+  <use xlink:href="#orange" fill="#ff9a24"/>
+  <use xlink:href="#paw" transform="translate(700 495) rotate(5)"/>
+  <use xlink:href="#paw" transform="translate(912 495) rotate(5) scale(.84)"/>
+  <use xlink:href="#smile" transform="translate(1062 462) rotate(2) scale(.81)"/>
+  <use xlink:href="#stars" fill="#ffdf16" stroke="#f48111" stroke-width="7"/>
+  <g fill="none" stroke-width="10">
+    <path stroke="#fe58be" d="M707 356H738M750 345V367M771 350V361"/>
+    <path stroke="#ff8bdf" d="M791 328V378M812 312V381"/>
+    <path stroke="#6cddff" d="M833 337V375M854 346V365M875 351V359M893 344V366M906 356H934"/>
+  </g>
+</svg>
