@@ -3967,6 +3967,564 @@
 }
 
 /* ==========================================================================
+   6. Decibel Zoo Start Cover Screen (ZooCoverScreen)
+   Full-bleed joyful flat-cartoon cover with zero scroll & zero clipping
+   across 1120x880 car split, 1440x810, 3K fullscreen, 375x667, and 844x390.
+   ========================================================================== */
+
+.zoo-cover-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 14;
+  container-type: size;
+  overflow: hidden;
+  background: linear-gradient(
+    180deg,
+    #2ec2dc 0%,
+    #58d8ec 58%,
+    #88c417 58%,
+    #73b512 100%
+  );
+  transition:
+    opacity 220ms ease,
+    transform 220ms ease;
+}
+
+.zoo-cover-overlay.is-exiting {
+  opacity: 0;
+  transform: scale(1.04);
+  pointer-events: none;
+}
+
+.zoo-cover-backdrop {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.zoo-cover-backdrop-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.zoo-cover-inner {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  container-type: size;
+  display: flex;
+  flex-direction: column;
+  padding: 18px 22px 22px;
+  overflow: hidden;
+  font-family: var(--toon-font);
+  color: var(--toon-brown);
+}
+
+.cockpit-screen-frame:not(.simulated) .zoo-cover-inner {
+  padding-top: max(18px, env(safe-area-inset-top));
+  padding-bottom: max(22px, env(safe-area-inset-bottom));
+  padding-left: max(22px, env(safe-area-inset-left));
+  padding-right: max(22px, env(safe-area-inset-right));
+}
+
+.cockpit-screen-frame.with-system-bars .zoo-cover-inner {
+  padding-top: calc(36px + 12px);
+  padding-bottom: calc(64px + 12px);
+}
+
+.cockpit-screen-frame.with-system-bars[data-fullscreen='true'] .zoo-cover-inner {
+  padding-top: max(18px, env(safe-area-inset-top));
+  padding-bottom: max(22px, env(safe-area-inset-bottom));
+}
+
+.zoo-cover-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-shrink: 0;
+}
+
+/* Keep cover topbar fullscreen text visible on tablet/split screens (only 2 buttons in topbar) */
+.zoo-cover-topbar .zoo-fullscreen-btn .zoo-label-full {
+  display: inline;
+}
+
+.zoo-cover-topbar .zoo-fullscreen-btn .zoo-label-compact {
+  display: none;
+}
+
+.zoo-cover-hero {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  max-width: 920px;
+  width: 100%;
+  margin: 0 auto;
+  text-align: center;
+}
+
+.zoo-cover-art-card {
+  position: relative;
+  width: min(640px, 86%);
+  height: clamp(190px, 31cqh, 275px);
+  border-radius: 30px;
+  border: 5px solid #ffffff;
+  overflow: hidden;
+  background: #3ccbe0;
+  box-shadow:
+    0 10px 0 rgba(15, 23, 42, 0.14),
+    0 20px 40px rgba(15, 23, 42, 0.18);
+  flex-shrink: 0;
+}
+
+.zoo-cover-artwork-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.zoo-cover-sound-badge {
+  position: absolute;
+  top: 12px;
+  right: 14px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.94);
+  border: 2px solid #f7c331;
+  color: #0f172a;
+  font-size: 13.5px;
+  font-weight: 900;
+  box-shadow: 0 4px 0 rgba(214, 156, 13, 0.36);
+  pointer-events: none;
+}
+
+.zoo-cover-copy {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.zoo-cover-kicker {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  font-size: 16.5px;
+  font-weight: 900;
+  padding: 6px 18px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.94);
+  color: var(--toon-brown);
+  box-shadow: 0 4px 0 rgba(15, 23, 42, 0.08);
+}
+
+.zoo-cover-phone-dot {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: #eaf9ce;
+  color: #3a6405;
+  font-size: 13.5px;
+  font-weight: 900;
+}
+
+.zoo-cover-title {
+  margin: 0;
+  font-size: clamp(40px, 4.6cqw, 58px);
+  font-weight: 900;
+  line-height: 1.08;
+  color: #0f172a;
+  text-shadow:
+    0 3px 0 #ffffff,
+    0 0 16px rgba(255, 255, 255, 0.72);
+}
+
+.zoo-cover-subtitle {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 800;
+  line-height: 1.35;
+  padding: 6px 20px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.84);
+  color: var(--toon-brown);
+}
+
+.zoo-cover-chips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+}
+
+.zoo-cover-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 15.5px;
+  font-weight: 800;
+  padding: 7px 15px;
+  border-radius: 999px;
+  background: var(--toon-cream);
+  color: var(--toon-brown);
+  border: 2px solid #ffffff;
+  box-shadow: 0 3px 0 rgba(15, 23, 42, 0.1);
+  white-space: nowrap;
+}
+
+.zoo-cover-start-btn {
+  margin-top: 4px;
+  min-height: 80px;
+  min-width: 296px;
+  padding: 0 46px;
+  font-size: 27px;
+  font-weight: 900;
+  border: 4px solid #ffffff;
+  box-shadow:
+    0 7px 0 var(--toon-orange-lip),
+    0 16px 32px rgba(217, 91, 0, 0.34);
+  animation: zooStartPulse 2.1s ease-in-out infinite;
+}
+
+.zoo-cover-start-btn:active {
+  animation: none;
+  transform: translateY(4px);
+  box-shadow:
+    0 3px 0 var(--toon-orange-lip),
+    0 8px 18px rgba(217, 91, 0, 0.28);
+}
+
+@keyframes zooStartPulse {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.035);
+  }
+}
+
+/* Short Ultrawide & Phone Landscape Cover (844x390, 667x375, 1404x394, 1304x360) */
+@container (max-height: 540px) {
+  .zoo-cover-inner {
+    padding: 10px 14px 12px;
+  }
+
+  .cockpit-screen-frame:not(.simulated) .zoo-cover-inner,
+  .cockpit-screen-frame.with-system-bars[data-fullscreen='true'] .zoo-cover-inner {
+    padding-top: max(10px, env(safe-area-inset-top));
+    padding-bottom: max(12px, env(safe-area-inset-bottom));
+    padding-left: max(14px, env(safe-area-inset-left));
+    padding-right: max(14px, env(safe-area-inset-right));
+  }
+
+  .zoo-cover-topbar .zoo-pill {
+    min-height: 46px;
+    padding: 0 14px;
+    font-size: 15px;
+    border-width: 3px;
+  }
+
+  .zoo-cover-topbar .zoo-fullscreen-btn svg {
+    width: 16px;
+    height: 16px;
+  }
+
+  .zoo-cover-hero {
+    display: grid;
+    grid-template-columns: minmax(0, 0.94fr) minmax(0, 1.06fr);
+    align-items: center;
+    gap: 16px;
+    max-width: 1120px;
+    text-align: left;
+  }
+
+  .zoo-cover-art-card {
+    width: 100%;
+    height: clamp(160px, 60cqh, 250px);
+    border-radius: 22px;
+    border-width: 4px;
+  }
+
+  .zoo-cover-sound-badge {
+    top: 8px;
+    right: 10px;
+    padding: 4px 10px;
+    font-size: 11.5px;
+  }
+
+  .zoo-cover-copy {
+    align-items: flex-start;
+    gap: 7px;
+  }
+
+  .zoo-cover-kicker {
+    justify-content: flex-start;
+    font-size: 13px;
+    padding: 4px 12px;
+  }
+
+  .zoo-cover-phone-dot {
+    font-size: 11.5px;
+    padding: 1px 8px;
+  }
+
+  .zoo-cover-title {
+    font-size: clamp(26px, 3.6cqw, 38px);
+  }
+
+  .zoo-cover-subtitle {
+    font-size: 13.5px;
+    padding: 4px 12px;
+    border-radius: 14px;
+  }
+
+  .zoo-cover-chips {
+    justify-content: flex-start;
+    gap: 6px;
+  }
+
+  .zoo-cover-chip {
+    font-size: 12px;
+    padding: 4px 10px;
+  }
+
+  .zoo-cover-start-btn {
+    margin-top: 2px;
+    min-height: 52px;
+    min-width: 204px;
+    padding: 0 28px;
+    font-size: 20px;
+    border-width: 3px;
+    box-shadow:
+      0 5px 0 var(--toon-orange-lip),
+      0 10px 22px rgba(217, 91, 0, 0.3);
+  }
+}
+
+@container (max-height: 430px) {
+  .zoo-cover-inner {
+    padding: 8px 12px 10px;
+  }
+
+  .zoo-cover-topbar .zoo-pill {
+    min-height: 40px;
+    padding: 0 12px;
+    font-size: 13.5px;
+    border-width: 2px;
+    box-shadow: 0 3px 0 var(--toon-white-lip);
+  }
+
+  .zoo-cover-topbar .zoo-pill.zoo-fullscreen-btn.is-active {
+    box-shadow: 0 3px 0 #b9d7ff;
+  }
+
+  .zoo-cover-topbar .zoo-label-full,
+  .zoo-cover-topbar .zoo-fullscreen-btn .zoo-label-full {
+    display: none;
+  }
+
+  .zoo-cover-topbar .zoo-label-compact,
+  .zoo-cover-topbar .zoo-fullscreen-btn .zoo-label-compact {
+    display: inline;
+  }
+
+  .zoo-cover-topbar .zoo-fullscreen-btn {
+    min-width: 0;
+  }
+
+  .zoo-cover-hero {
+    gap: 14px;
+  }
+
+  .zoo-cover-copy {
+    gap: 6px;
+  }
+
+  .zoo-cover-kicker {
+    font-size: 12px;
+    padding: 4px 11px;
+  }
+
+  .zoo-cover-subtitle {
+    font-size: 12.5px;
+    padding: 4px 11px;
+  }
+
+  .zoo-cover-chip {
+    font-size: 11.5px;
+    padding: 3px 9px;
+  }
+
+  .zoo-cover-start-btn {
+    min-height: 46px;
+    min-width: 184px;
+    padding: 0 24px;
+    font-size: 18px;
+  }
+}
+
+@container (max-height: 430px) and (max-width: 720px) {
+  .zoo-cover-hero {
+    gap: 10px;
+  }
+
+  .zoo-cover-title {
+    font-size: 24px;
+  }
+
+  .zoo-cover-subtitle {
+    font-size: 11.5px;
+    padding: 3px 9px;
+  }
+
+  .zoo-cover-chip {
+    font-size: 11px;
+    padding: 3px 8px;
+  }
+
+  .zoo-cover-start-btn {
+    min-height: 42px;
+    min-width: 168px;
+    padding: 0 20px;
+    font-size: 17px;
+  }
+}
+
+/* Phone Portrait Cover (390x844 iPhone 15 & 375x667 iPhone SE; guarded min-height so 667x375 stays 2-col!) */
+@container (max-width: 640px) and (min-height: 481px) {
+  .zoo-cover-inner {
+    padding: 10px 12px 14px;
+  }
+
+  .cockpit-screen-frame:not(.simulated) .zoo-cover-inner,
+  .cockpit-screen-frame.with-system-bars[data-fullscreen='true'] .zoo-cover-inner {
+    padding-top: max(10px, env(safe-area-inset-top));
+    padding-bottom: max(14px, env(safe-area-inset-bottom));
+    padding-left: max(12px, env(safe-area-inset-left));
+    padding-right: max(12px, env(safe-area-inset-right));
+  }
+
+  .zoo-cover-topbar .zoo-back-btn,
+  .zoo-cover-topbar .zoo-fullscreen-btn {
+    min-height: 42px;
+    padding: 0 12px;
+    font-size: 14px;
+    border-width: 2px;
+    gap: 5px;
+    box-shadow: 0 3px 0 var(--toon-white-lip);
+  }
+
+  .zoo-cover-topbar .zoo-pill.zoo-fullscreen-btn.is-active {
+    box-shadow: 0 3px 0 #b9d7ff;
+  }
+
+  .zoo-cover-topbar .zoo-fullscreen-btn svg {
+    width: 16px;
+    height: 16px;
+  }
+
+  .zoo-cover-topbar .zoo-label-full,
+  .zoo-cover-topbar .zoo-fullscreen-btn .zoo-label-full {
+    display: none;
+  }
+
+  .zoo-cover-topbar .zoo-label-compact,
+  .zoo-cover-topbar .zoo-fullscreen-btn .zoo-label-compact {
+    display: inline;
+  }
+
+  .zoo-cover-topbar .zoo-fullscreen-btn {
+    min-width: 0;
+  }
+
+  .zoo-cover-hero {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    text-align: center;
+  }
+
+  .zoo-cover-art-card {
+    width: min(366px, 100%);
+    height: auto;
+    aspect-ratio: 680 / 330;
+    max-height: 28cqh;
+    border-radius: 24px;
+    border-width: 4px;
+  }
+
+  .zoo-cover-sound-badge {
+    top: 8px;
+    right: 10px;
+    padding: 4px 10px;
+    font-size: 11.5px;
+  }
+
+  .zoo-cover-copy {
+    align-items: center;
+    gap: 8px;
+  }
+
+  .zoo-cover-kicker {
+    justify-content: center;
+    font-size: 12.5px;
+    padding: 5px 12px;
+  }
+
+  .zoo-cover-phone-dot {
+    font-size: 11px;
+    padding: 1px 7px;
+  }
+
+  .zoo-cover-title {
+    font-size: clamp(30px, 8.2cqw, 38px);
+  }
+
+  .zoo-cover-subtitle {
+    font-size: 13.5px;
+    padding: 5px 12px;
+    border-radius: 16px;
+  }
+
+  .zoo-cover-chips {
+    justify-content: center;
+    gap: 6px;
+  }
+
+  .zoo-cover-chip {
+    font-size: 12px;
+    padding: 5px 10px;
+  }
+
+  .zoo-cover-start-btn {
+    width: min(272px, 88%);
+    min-width: 0;
+    min-height: 58px;
+    padding: 0 24px;
+    font-size: 21px;
+    border-width: 3px;
+    box-shadow:
+      0 5px 0 var(--toon-orange-lip),
+      0 12px 24px rgba(217, 91, 0, 0.3);
+  }
+}
+
+/* ==========================================================================
    6. Voice Jump Parkour (《声浪跳跳乐》) Bright Flat-Cartoon Cockpit HUD
    Automotive-safe >= 56px touch targets, zero :hover, 16:9 -> 32:9 adaptive
    ========================================================================== */
@@ -4568,6 +5126,7 @@
     font-size: 15px;
   }
 }
+
 
 /* ==========================================================================
    7. Voice Jump Parkour Illustrated Cover / Start Screen (点击开始后再开玩)

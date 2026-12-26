@@ -18,6 +18,7 @@ import {
   computeZooHudFullscreenMetrics,
   useFullscreenMode,
 } from '../../utils/fullscreen';
+import { ZooCoverScreen } from './ZooCoverScreen';
 import { ZooCanvasStage, type ChorusMode } from './scene/ZooCanvasStage';
 import { createInitialZooSpringFrame, ZooSpringEngine } from './springEngine';
 import {
@@ -29,6 +30,21 @@ import {
   type ExpressionTier,
   type ZooSpringFrame,
 } from './types';
+
+export type ZooSessionPhase = 'cover' | 'starting' | 'playing';
+
+/**
+ * Gates live vocal/test dB input to quiet baseline (30 dB) until the player
+ * actively clicks Start and transitions into 'playing'.
+ */
+export function resolveSessionEffectiveDb(
+  phase: ZooSessionPhase,
+  rawDb: number,
+): number {
+  return phase !== 'playing' ? 30 : rawDb;
+}
+
+const COVER_EXIT_DURATION_MS = 220;
 
 interface ZooHudReadout {
   db: number;
@@ -130,6 +146,11 @@ export function DecibelZooApp() {
     [viewportWidth, viewportHeight],
   );
   const platform = useMemo(() => detectRuntimePlatform(), []);
+
+  const [sessionPhase, setSessionPhase] = useState<ZooSessionPhase>('cover');
+  const sessionPhaseRef = useRef<ZooSessionPhase>('cover');
+  sessionPhaseRef.current = sessionPhase;
+  const startTimerRef = useRef<number | null>(null);
 
   const [animalId, setAnimalId] = useState<AnimalId>('marmot');
   const [chorusMode, setChorusMode] = useState<ChorusMode>('auto');
@@ -289,11 +310,14 @@ export function DecibelZooApp() {
     });
   }, []);
 
-  // Cleanup discovery toast timer on unmount
+  // Cleanup discovery toast and cover-exit transition timers on unmount
   useEffect(() => {
     return () => {
       if (toastTimerRef.current !== null) {
         window.clearTimeout(toastTimerRef.current);
+      }
+      if (startTimerRef.current !== null) {
+        window.clearTimeout(startTimerRef.current);
       }
     };
   }, []);
@@ -337,6 +361,14 @@ export function DecibelZooApp() {
         }
       } else if (manualTauntUntilRef.current > now) {
         effectiveDb = Math.max(effectiveDb, 52);
+      }
+
+      if (sessionPhaseRef.current !== 'playing') {
+        effectiveDb = resolveSessionEffectiveDb(
+          sessionPhaseRef.current,
+          effectiveDb,
+        );
+        touchBoostRef.current = 0;
       }
 
       const nextFrame = springEngineRef.current.step({
@@ -463,6 +495,28 @@ export function DecibelZooApp() {
     setRoomId(rotateRoomId());
   };
 
+  const handleStartGame = () => {
+    if (sessionPhaseRef.current !== 'cover') return;
+    microphoneEngine.resumeIfNeeded();
+    springEngineRef.current = new ZooSpringEngine(animalId);
+    springFrameRef.current = createInitialZooSpringFrame();
+    touchBoostRef.current = 0;
+    shoutHoldRef.current = false;
+    manualTauntUntilRef.current = 0;
+    setComicBubbleText(null);
+    sessionPhaseRef.current = 'starting';
+    setSessionPhase('starting');
+
+    if (startTimerRef.current !== null) {
+      window.clearTimeout(startTimerRef.current);
+    }
+    startTimerRef.current = window.setTimeout(() => {
+      sessionPhaseRef.current = 'playing';
+      setSessionPhase('playing');
+      startTimerRef.current = null;
+    }, COVER_EXIT_DURATION_MS);
+  };
+
   const handleResetPeak = () => {
     springEngineRef.current.resetPeak();
     microphoneEngine.resetPeakDb();
@@ -526,90 +580,97 @@ export function DecibelZooApp() {
         ? '⏳ 授权中'
         : '🎙️ 点我开麦';
 
+  const hudFullscreenStyle =
+    isFullscreen && zooFsMetrics.scale > 1
+      ? {
+          zoom: zooFsMetrics.scale,
+          width: `${zooFsMetrics.virtualWidth}px`,
+          height: `${zooFsMetrics.virtualHeight}px`,
+          right: 'auto' as const,
+          bottom: 'auto' as const,
+        }
+      : undefined;
+
+  const isGameMounted = sessionPhase !== 'cover';
+  const showCoverOverlay =
+    sessionPhase === 'cover' || sessionPhase === 'starting';
+
   return (
     <div
       className="decibel-zoo-root"
       data-fullscreen={isFullscreen ? 'true' : 'false'}
       onPointerDown={() => microphoneEngine.resumeIfNeeded()}
     >
-      <ZooCanvasStage
-        animalId={animalId}
-        frameRef={springFrameRef}
-        chorusMode={chorusMode}
-        onTouchBoostChange={handleTouchBoostChange}
-        onEasterEggDiscover={handleEasterEggDiscover}
-        onComicBubbleChange={handleComicBubbleChange}
-      />
+      {isGameMounted && (
+        <>
+          <ZooCanvasStage
+            animalId={animalId}
+            frameRef={springFrameRef}
+            chorusMode={chorusMode}
+            onTouchBoostChange={handleTouchBoostChange}
+            onEasterEggDiscover={handleEasterEggDiscover}
+            onComicBubbleChange={handleComicBubbleChange}
+          />
 
-      {/* Comic Speech Bubble Floating Near Animal (Easter Egg or Smug Taunt) */}
-      {displayedBubbleText && (
-        <div
-          className={`zoo-comic-bubble ${isTauntBubble ? 'is-taunt' : ''}`}
-          role="status"
-          aria-live="polite"
-        >
-          {displayedBubbleText}
-        </div>
-      )}
-
-      {/* Celebratory Floating Toast for Newly Discovered Easter Egg */}
-      {eggToastText && (
-        <div className="zoo-egg-toast" role="status" aria-live="polite">
-          {eggToastText}
-        </div>
-      )}
-
-      {/* Main-Screen Dismissible Microphone Guidance Alert (iPhone Safari / WeChat / HTTPS) */}
-      {micError && !qrModalOpen && (
-        <div className="zoo-mic-alert" role="alert">
-          <p className="zoo-mic-alert-text">⚠️ {micError}</p>
-          <div className="zoo-mic-alert-actions">
-            <button
-              type="button"
-              className="toon-btn toon-btn-green"
-              onClick={() => void handleToggleLocalMic()}
+          {/* Comic Speech Bubble Floating Near Animal (Easter Egg or Smug Taunt) */}
+          {displayedBubbleText && (
+            <div
+              className={`zoo-comic-bubble ${isTauntBubble ? 'is-taunt' : ''}`}
+              role="status"
+              aria-live="polite"
             >
-              🎙️ 重试开麦
-            </button>
-            {!platform.isMobilePhone && (
-              <button
-                type="button"
-                className="toon-btn toon-btn-blue"
-                onClick={() => {
-                  handleDismissMicError();
-                  setQrModalOpen(true);
-                }}
-              >
-                📱 改用扫码
-              </button>
-            )}
-            <button
-              type="button"
-              className="toon-btn toon-btn-white"
-              onClick={handleDismissMicError}
-            >
-              知道了
-            </button>
-          </div>
-        </div>
-      )}
+              {displayedBubbleText}
+            </div>
+          )}
 
-      {/* Flat Bright Cartoon HUD Overlay */}
-      <div
-        className="zoo-hud-layer"
-        aria-label="分贝疯狂动物园界面"
-        style={
-          isFullscreen && zooFsMetrics.scale > 1
-            ? {
-                zoom: zooFsMetrics.scale,
-                width: `${zooFsMetrics.virtualWidth}px`,
-                height: `${zooFsMetrics.virtualHeight}px`,
-                right: 'auto',
-                bottom: 'auto',
-              }
-            : undefined
-        }
-      >
+          {/* Celebratory Floating Toast for Newly Discovered Easter Egg */}
+          {eggToastText && (
+            <div className="zoo-egg-toast" role="status" aria-live="polite">
+              {eggToastText}
+            </div>
+          )}
+
+          {/* Main-Screen Dismissible Microphone Guidance Alert (iPhone Safari / WeChat / HTTPS) */}
+          {micError && !qrModalOpen && (
+            <div className="zoo-mic-alert" role="alert">
+              <p className="zoo-mic-alert-text">⚠️ {micError}</p>
+              <div className="zoo-mic-alert-actions">
+                <button
+                  type="button"
+                  className="toon-btn toon-btn-green"
+                  onClick={() => void handleToggleLocalMic()}
+                >
+                  🎙️ 重试开麦
+                </button>
+                {!platform.isMobilePhone && (
+                  <button
+                    type="button"
+                    className="toon-btn toon-btn-blue"
+                    onClick={() => {
+                      handleDismissMicError();
+                      setQrModalOpen(true);
+                    }}
+                  >
+                    📱 改用扫码
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="toon-btn toon-btn-white"
+                  onClick={handleDismissMicError}
+                >
+                  知道了
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Flat Bright Cartoon HUD Overlay */}
+          <div
+            className="zoo-hud-layer"
+            aria-label="分贝疯狂动物园界面"
+            style={hudFullscreenStyle}
+          >
         {/* Top Row: Back+Decibel+Eggs(+Portrait QR) | Burst Gauge | Direct Mic + QR + Progressive Test */}
         <div className="zoo-hud-top">
           {/* Top-Left: Chunky White Back Pill + Jelly Decibel Meter + Easter Egg Badge */}
@@ -855,7 +916,24 @@ export function DecibelZooApp() {
             小声会被动物挑衅哦 · 越用力吼越疯癫 · 多指互动解锁 8 个隐藏彩蛋
           </p>
         </div>
-      </div>
+          </div>
+        </>
+      )}
+
+      {/* Start Cover Screen — displayed until player taps ▶ 开始游戏 */}
+      {showCoverOverlay && (
+        <ZooCoverScreen
+          exiting={sessionPhase === 'starting'}
+          isFullscreen={isFullscreen}
+          fullscreenScaleStyle={hudFullscreenStyle}
+          discoveredEggsCount={discoveredEggs.length}
+          totalEggsCount={EASTER_EGG_CATALOG.length}
+          phoneConnected={phoneConnected}
+          onStartGame={handleStartGame}
+          onBackToHub={() => setActiveAppId('game-hub')}
+          onToggleFullscreen={() => void toggleFullscreen()}
+        />
+      )}
 
       {/* Mystery Easter Egg Checklist Modal (Zero Spoilers for Locked Eggs!) */}
       {eggModalOpen && (
