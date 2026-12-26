@@ -12,6 +12,7 @@ export type MiniGameCategoryId =
 export type MiniGameAccentTone = 'sky' | 'orange' | 'yellow' | 'green' | 'blue';
 
 export type MiniGamePosterTone =
+  | 'indigo'
   | 'emerald'
   | 'purple'
   | 'amber'
@@ -29,6 +30,8 @@ export interface MiniGameExternalConfig {
 
 export interface MiniGameCollectionMeta {
   tagline: string;
+  heroSubhead?: string;
+  heroDescription?: string;
   summary: string;
   categories: readonly Exclude<MiniGameCategoryId, 'all'>[];
   highlights: readonly string[];
@@ -36,6 +39,7 @@ export interface MiniGameCollectionMeta {
   controlLabel: string;
   ctaLabel: string;
   coverId:
+    | 'tank-battle'
     | 'decibel-zoo'
     | 'voice-jump'
     | 'angry-lizi'
@@ -55,6 +59,7 @@ export interface MiniGameCollectionMeta {
 
 export type CockpitAppId =
   | 'game-hub'
+  | 'tank-battle'
   | 'decibel-zoo'
   | 'voice-jump'
   | 'mic-verifier'

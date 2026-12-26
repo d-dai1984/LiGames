@@ -859,6 +859,10 @@ button.arcade-medallion:active {
   transform: scale(0.97);
 }
 
+.arcade-poster-card.tone-indigo {
+  background: linear-gradient(180deg, #13254b 0%, #23499e 54%, #2d7df6 100%);
+}
+
 .arcade-poster-card.tone-emerald {
   background: linear-gradient(180deg, #163b2d 0%, #1d744d 54%, #26b864 100%);
 }
@@ -927,6 +931,16 @@ button.arcade-medallion:active {
     rgba(8, 15, 32, 0.06) 44%,
     rgba(8, 15, 32, 0.72) 76%,
     rgba(8, 15, 32, 0.94) 100%
+  );
+}
+
+.arcade-poster-scrim.scrim-indigo {
+  background: linear-gradient(
+    180deg,
+    rgba(10, 22, 52, 0.05) 0%,
+    rgba(10, 22, 52, 0.06) 46%,
+    rgba(18, 42, 92, 0.78) 78%,
+    rgba(11, 26, 62, 0.95) 100%
   );
 }
 

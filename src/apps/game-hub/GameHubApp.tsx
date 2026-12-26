@@ -132,52 +132,6 @@ function CategoryMiniIcon({ id }: { id: MiniGameCategoryId }) {
 }
 
 /* ==========================================================================
-   Coming-Soon Rocket Artwork (for the 7th teaser slot only)
-   ========================================================================== */
-
-function UpcomingRocketArtwork() {
-  return (
-    <svg className="arcade-poster-svg" viewBox="0 0 180 156" aria-hidden="true">
-      <defs>
-        <radialGradient id="prGlow" cx="50%" cy="50%" r="48%">
-          <stop offset="0%" stopColor="#A5F3FC" stopOpacity="0.62" />
-          <stop offset="100%" stopColor="#0E7490" stopOpacity="0" />
-        </radialGradient>
-        <linearGradient id="prBody" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0%" stopColor="#FFFFFF" />
-          <stop offset="100%" stopColor="#BAE6FD" />
-        </linearGradient>
-      </defs>
-      <circle cx="90" cy="78" r="68" fill="url(#prGlow)" />
-      <g transform="translate(90, 82) rotate(36)">
-        <path d="M-12 32 Q0 62 12 32 Z" fill="#FF6B35" />
-        <path d="M-6 32 Q0 50 6 32 Z" fill="#FFE15A" />
-        <path d="M-18 14 L-34 34 L-14 28 Z" fill="#FF4D6D" />
-        <path d="M18 14 L34 34 L14 28 Z" fill="#FF4D6D" />
-        <path
-          d="M0 -44 C22 -24 24 8 16 32 H-16 C-24 8 -22 -24 0 -44 Z"
-          fill="url(#prBody)"
-          stroke="#FFFFFF"
-          strokeWidth="2.5"
-        />
-        <path
-          d="M0 -44 C10 -34 15 -22 17 -12 H-17 C-15 -22 -10 -34 0 -44 Z"
-          fill="#FF4D6D"
-        />
-        <circle
-          cx="0"
-          cy="4"
-          r="10"
-          fill="#2183F6"
-          stroke="#FFFFFF"
-          strokeWidth="3"
-        />
-      </g>
-    </svg>
-  );
-}
-
-/* ==========================================================================
    Main GameHubApp — Electric Ice-White Arcade Portal with Real Game Captures
    ========================================================================== */
 
@@ -285,9 +239,9 @@ export function GameHubApp() {
   );
 
   const heroBlueGame =
-    allGames.find((g) => g.id === 'decibel-zoo') ?? allGames[0];
+    allGames.find((g) => g.id === 'tank-battle') ?? allGames[0];
   const heroAmberGame =
-    allGames.find((g) => g.id === 'voice-jump') ?? allGames[1];
+    allGames.find((g) => g.id === 'angry-lizi') ?? allGames[1];
 
   const openGame = (appId: CockpitAppId) => {
     useCockpitStore.getState().setActiveAppId(appId);
@@ -437,75 +391,56 @@ export function GameHubApp() {
           <div className="hub-shell-body">
             {/* 2. Dual Glossy Featured Hero Banners with Real Game Screenshots */}
             <section className="arcade-hero-grid" aria-label="热门主推小游戏">
-              {heroBlueGame && (
-                <article className="arcade-hero-card arcade-hero-blue">
-                  <div className="arcade-hero-copy">
-                    <h2 className="arcade-hero-title">
-                      {heroBlueGame.collectionMeta.posterTitle}
-                    </h2>
-                    <p className="arcade-hero-subhead">声控解压派对</p>
-                    <p className="arcade-hero-desc">
-                      {heroBlueGame.collectionMeta.tagline}，解锁 8 个隐藏触控彩蛋。
-                    </p>
-                    <button
-                      type="button"
-                      className="arcade-hero-cta"
-                      onClick={() => openGame(heroBlueGame.id)}
-                    >
-                      立即开玩!
-                    </button>
-                  </div>
-                  <div className="arcade-hero-shot-wrap">
-                    <img
-                      className="arcade-hero-shot"
-                      src={heroBlueGame.collectionMeta.screenshotUrl}
-                      alt={`${heroBlueGame.title} 实机游戏画面`}
-                      loading="eager"
-                    />
-                  </div>
-                </article>
-              )}
-
-              {heroAmberGame && (
-                <article className="arcade-hero-card arcade-hero-amber">
-                  <div className="arcade-hero-copy">
-                    <h2 className="arcade-hero-title">
-                      {heroAmberGame.collectionMeta.posterTitle}
-                    </h2>
-                    <p className="arcade-hero-subhead">声控时长跑酷</p>
-                    <p className="arcade-hero-desc">
-                      {heroAmberGame.collectionMeta.tagline}，多麦同屏冲刺本机远距榜。
-                    </p>
-                    {heroAmberGame.collectionMeta.external?.launchMode ===
-                    'new-tab' ? (
-                      <a
-                        href={heroAmberGame.collectionMeta.external.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="arcade-hero-cta"
-                      >
-                        立即开玩! ↗
-                      </a>
-                    ) : (
-                      <button
-                        type="button"
-                        className="arcade-hero-cta"
-                        onClick={() => openGame(heroAmberGame.id)}
-                      >
-                        立即开玩!
-                      </button>
-                    )}
-                  </div>
-                  <div className="arcade-hero-shot-wrap">
-                    <img
-                      className="arcade-hero-shot"
-                      src={heroAmberGame.collectionMeta.screenshotUrl}
-                      alt={`${heroAmberGame.title} 实机游戏画面`}
-                      loading="eager"
-                    />
-                  </div>
-                </article>
-              )}
+              {[
+                { game: heroBlueGame, toneClass: 'arcade-hero-blue' },
+                { game: heroAmberGame, toneClass: 'arcade-hero-amber' },
+              ].map(({ game, toneClass }) => {
+                if (!game) return null;
+                const meta = game.collectionMeta;
+                const isNewTab = meta.external?.launchMode === 'new-tab';
+                return (
+                  <article
+                    key={game.id}
+                    className={`arcade-hero-card ${toneClass}`}
+                  >
+                    <div className="arcade-hero-copy">
+                      <h2 className="arcade-hero-title">{meta.posterTitle}</h2>
+                      <p className="arcade-hero-subhead">
+                        {meta.heroSubhead ?? meta.posterSubtitle}
+                      </p>
+                      <p className="arcade-hero-desc">
+                        {meta.heroDescription ?? meta.tagline}
+                      </p>
+                      {isNewTab && meta.external ? (
+                        <a
+                          href={meta.external.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="arcade-hero-cta"
+                        >
+                          立即开玩! ↗
+                        </a>
+                      ) : (
+                        <button
+                          type="button"
+                          className="arcade-hero-cta"
+                          onClick={() => openGame(game.id)}
+                        >
+                          立即开玩!
+                        </button>
+                      )}
+                    </div>
+                    <div className="arcade-hero-shot-wrap">
+                      <img
+                        className="arcade-hero-shot"
+                        src={meta.screenshotUrl}
+                        alt={`${game.title} 实机游戏画面`}
+                        loading="eager"
+                      />
+                    </div>
+                  </article>
+                );
+              })}
             </section>
 
             {/* 3. Horizontal Colorful-Icon Category Pill Strip */}
@@ -639,23 +574,6 @@ export function GameHubApp() {
                     </button>
                   );
                 })}
-
-                {/* 7th Teaser Tile: Coming Soon Rocket -> Opens About Me */}
-                <button
-                  type="button"
-                  className="arcade-poster-card tone-cyan"
-                  onClick={() => setAboutOpen(true)}
-                  aria-label="更多小游戏筹备中，点击查看关于我与社媒更新"
-                >
-                  <span className="arcade-poster-badge">NEW</span>
-                  <div className="arcade-poster-art-wrap">
-                    <UpcomingRocketArtwork />
-                  </div>
-                  <div className="arcade-poster-footer">
-                    <h3 className="arcade-poster-title">敬请期待</h3>
-                    <p className="arcade-poster-sub">关注动态 · 关于我</p>
-                  </div>
-                </button>
               </div>
             </section>
 

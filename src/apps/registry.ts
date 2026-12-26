@@ -35,6 +35,72 @@ export const COCKPIT_APPS: readonly CockpitAppManifest[] = [
     Component: GameHubApp,
   },
   {
+    id: 'tank-battle',
+    title: '梦想坦克世界',
+    shortTitle: '🛡️ 坦克大战',
+    kind: 'game',
+    description: '筑垒瞄准高抛轰击，畅玩单人闯关挑战与双人同屏坦克对战',
+    usesStageMultiTouch: false,
+    collectionMeta: {
+      tagline: '筑垒瞄准高抛轰击，畅玩单人挑战与双人同屏对战',
+      heroSubhead: '单双人火炮激战',
+      heroDescription:
+        '建造护罩与反击堡，巧用高抛弹道引爆油桶，支持单人挑战与双人对战。',
+      summary:
+        '回合制火炮策略坦克对决，自由建造护罩与反击堡，巧用穿甲弹、高抛弹和地形击败对手。',
+      categories: ['arcade', 'party'],
+      highlights: ['单人十关挑战', '双人同屏对战', '筑垒高抛弹道'],
+      playersLabel: '1–2 人对战',
+      controlLabel: '触屏瞄准开火',
+      ctaLabel: '新窗口打开 ↗',
+      coverId: 'tank-battle',
+      accentTone: 'sky',
+      posterTone: 'indigo',
+      posterTitle: '坦克大战',
+      posterSubtitle: '双人火炮对战 ↗',
+      badgeLabel: '对战',
+      screenshotUrl: './covers/tank-battle.jpg',
+      external: {
+        url: 'https://tank.divis.vip',
+        launchMode: 'new-tab',
+      },
+    },
+    Component: ExternalGameStage,
+  },
+  {
+    id: 'angry-lizi',
+    title: '愤怒的理子',
+    shortTitle: '🏹 愤怒的理子',
+    kind: 'game',
+    description: '拉动弹弓发射棕帽理子，砸碎五十座堡垒解救伙伴',
+    usesStageMultiTouch: false,
+    collectionMeta: {
+      tagline: '拉弓弹射棕帽理子，砸碎堡垒解救五位伙伴',
+      heroSubhead: '十境五十关救援',
+      heroDescription:
+        '拉弓弹射棕帽理子，砸碎堡垒解救五位伙伴，挑战五十座木石堡垒。',
+      summary:
+        '经典物理弹射闯关玩法，瞄准抛物线击碎木石堡垒与牢笼，穿越十个主题世界挑战五十座关卡。',
+      categories: ['arcade'],
+      highlights: ['十境五十关', '物理弹射拆堡垒', '独立页面畅玩'],
+      playersLabel: '单人闯关',
+      controlLabel: '触屏拉弓弹射',
+      ctaLabel: '新窗口打开 ↗',
+      coverId: 'angry-lizi',
+      accentTone: 'orange',
+      posterTone: 'purple',
+      posterTitle: '愤怒的理子',
+      posterSubtitle: '物理弹射闯关 ↗',
+      badgeLabel: '50关',
+      screenshotUrl: './covers/angry-lizi.jpg',
+      external: {
+        url: 'https://lizi.sparkstation.cn',
+        launchMode: 'new-tab',
+      },
+    },
+    Component: ExternalGameStage,
+  },
+  {
     id: 'decibel-zoo',
     title: '分贝疯狂动物园',
     shortTitle: '🦒 分贝动物园',
@@ -43,6 +109,9 @@ export const COCKPIT_APPS: readonly CockpitAppManifest[] = [
     usesStageMultiTouch: false,
     collectionMeta: {
       tagline: '对着麦克风放声大喊，看动物们上演爆笑表情包',
+      heroSubhead: '声控解压派对',
+      heroDescription:
+        '对着麦克风放声大喊，看动物们上演爆笑表情包，解锁 8 个隐藏触控彩蛋。',
       summary:
         '吼声越大动物越疯狂，声音太小还会被它们得意挑衅；支持多指戳戳捏捏解锁 8 个隐藏彩蛋。',
       categories: ['sensory', 'party'],
@@ -69,6 +138,9 @@ export const COCKPIT_APPS: readonly CockpitAppManifest[] = [
     usesStageMultiTouch: false,
     collectionMeta: {
       tagline: '拉长音控跳远距离，冲刺风火轮连击与爆笑死法',
+      heroSubhead: '声控时长跑酷',
+      heroDescription:
+        '拉长音控跳远距离，冲刺风火轮连击与爆笑死法，多麦同屏冲刺本机远距榜。',
       summary:
         '对着麦克风喊多久就跳多远，连续落台解锁屁股着火与风火轮护盾；支持多手机扫码同屏竞速与本机远距排行榜。',
       categories: ['sensory', 'arcade', 'party'],
@@ -85,36 +157,6 @@ export const COCKPIT_APPS: readonly CockpitAppManifest[] = [
       screenshotUrl: './covers/voice-jump.jpg',
     },
     Component: VoiceJumpApp,
-  },
-  {
-    id: 'angry-lizi',
-    title: '愤怒的理子',
-    shortTitle: '🏹 愤怒的理子',
-    kind: 'game',
-    description: '拉动弹弓发射棕帽理子，砸碎五十座堡垒解救伙伴',
-    usesStageMultiTouch: false,
-    collectionMeta: {
-      tagline: '拉弓弹射棕帽理子，砸碎堡垒解救五位伙伴',
-      summary:
-        '经典物理弹射闯关玩法，瞄准抛物线击碎木石堡垒与牢笼，穿越十个主题世界挑战五十座关卡。',
-      categories: ['arcade'],
-      highlights: ['十境五十关', '物理弹射拆堡垒', '独立页面畅玩'],
-      playersLabel: '单人闯关',
-      controlLabel: '触屏拉弓弹射',
-      ctaLabel: '新窗口打开 ↗',
-      coverId: 'angry-lizi',
-      accentTone: 'orange',
-      posterTone: 'purple',
-      posterTitle: '愤怒的理子',
-      posterSubtitle: '物理弹射闯关 ↗',
-      badgeLabel: '50关',
-      screenshotUrl: './covers/angry-lizi.jpg',
-      external: {
-        url: 'https://lizi.sparkstation.cn',
-        launchMode: 'new-tab',
-      },
-    },
-    Component: ExternalGameStage,
   },
   {
     id: 'gesture-christmas-tree',
