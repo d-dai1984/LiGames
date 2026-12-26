@@ -8,6 +8,7 @@ import {
 
 interface AboutCreatorModalProps {
   open: boolean;
+  fullscreenScale?: number;
   onClose: () => void;
 }
 
@@ -113,7 +114,11 @@ async function copyTextWithFallback(text: string): Promise<boolean> {
   }
 }
 
-export function AboutCreatorModal({ open, onClose }: AboutCreatorModalProps) {
+export function AboutCreatorModal({
+  open,
+  fullscreenScale = 1,
+  onClose,
+}: AboutCreatorModalProps) {
   const socials = getCreatorSocialLinks();
   const [qrMap, setQrMap] = useState<Record<string, string>>({});
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -205,6 +210,7 @@ export function AboutCreatorModal({ open, onClose }: AboutCreatorModalProps) {
     >
       <div
         className="hub-about-card"
+        style={fullscreenScale > 1 ? { zoom: fullscreenScale } : undefined}
         onClick={(event) => event.stopPropagation()}
       >
         <div className="hub-about-header">

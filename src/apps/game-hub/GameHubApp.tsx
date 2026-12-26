@@ -17,6 +17,7 @@ import {
   MINI_GAME_CATEGORIES,
 } from '../registry';
 import {
+  computeFullscreenScaleMetrics,
   exitDocumentFullscreen,
   getNativeFullscreenElement,
   requestElementFullscreen,
@@ -391,6 +392,14 @@ export function GameHubApp() {
     });
   };
 
+  const viewportWidth = useCockpitStore((s) => s.viewportWidth);
+  const viewportHeight = useCockpitStore((s) => s.viewportHeight);
+  const fullscreenMetrics = useMemo(
+    () => computeFullscreenScaleMetrics(viewportWidth, viewportHeight),
+    [viewportWidth, viewportHeight],
+  );
+  const activeFullscreenScale = isFullscreen ? fullscreenMetrics.scale : 1;
+
   const activeCategoryLabel =
     MINI_GAME_CATEGORIES.find((c) => c.id === selectedCategory)?.label ??
     '全部小游戏';
@@ -402,7 +411,18 @@ export function GameHubApp() {
         data-fullscreen={isFullscreen ? 'true' : 'false'}
         aria-label="小游戏游乐场首页"
       >
-        <div className="hub-shell-card">
+        <div
+          className="hub-shell-card"
+          style={
+            isFullscreen && fullscreenMetrics.scale > 1
+              ? {
+                  zoom: fullscreenMetrics.scale,
+                  width: `${fullscreenMetrics.virtualWidth}px`,
+                  minHeight: `${fullscreenMetrics.virtualHeight}px`,
+                }
+              : undefined
+          }
+        >
           {/* 1. Minimal Crisp White Top Navigation Bar */}
           <header className="arcade-navbar">
             <div className="arcade-brand">
@@ -800,6 +820,7 @@ export function GameHubApp() {
 
         <AboutCreatorModal
           open={aboutOpen}
+          fullscreenScale={activeFullscreenScale}
           onClose={() => setAboutOpen(false)}
         />
       </div>
@@ -808,6 +829,11 @@ export function GameHubApp() {
         <div
           key={toast.id}
           className={`arcade-toast arcade-toast-${toast.tone}`}
+          style={
+            activeFullscreenScale > 1
+              ? { zoom: activeFullscreenScale }
+              : undefined
+          }
           role={toast.tone === 'error' ? 'alert' : 'status'}
           aria-live="polite"
         >

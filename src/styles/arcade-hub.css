@@ -257,7 +257,7 @@
   color: #1870eb;
 }
 
-/* Edge-to-Edge Window-Fill Fullscreen Mode */
+/* Edge-to-Edge Window-Fill Fullscreen Mode (Proportional Module Scaling) */
 .game-hub-root[data-fullscreen='true'] {
   padding: 0 !important;
   background: var(--arcade-surface);
@@ -273,25 +273,140 @@
 }
 
 .game-hub-root[data-fullscreen='true'] .arcade-navbar {
-  padding: 14px 28px;
+  padding: 9px 24px;
+}
+
+.game-hub-root[data-fullscreen='true'] .arcade-brand-title {
+  font-size: 22.5px;
+}
+
+.game-hub-root[data-fullscreen='true'] .arcade-count-chip {
+  font-size: 13px;
+  padding: 4px 10px;
+}
+
+.game-hub-root[data-fullscreen='true'] .arcade-btn {
+  min-height: 40px;
+  padding: 0 20px;
+  font-size: 15px;
 }
 
 .game-hub-root[data-fullscreen='true'] .hub-shell-body {
   flex: 1;
-  padding: 20px 28px 24px;
-  gap: 18px;
+  padding: 12px 24px 14px;
+  gap: 11px;
 }
 
 .game-hub-root[data-fullscreen='true'] .arcade-hero-card {
-  min-height: clamp(210px, 24vh, 290px);
+  min-height: 176px;
+  padding: 16px 24px;
+}
+
+.game-hub-root[data-fullscreen='true'] .arcade-hero-title {
+  font-size: 31px;
+}
+
+.game-hub-root[data-fullscreen='true'] .arcade-hero-subhead {
+  font-size: 19px;
+}
+
+.game-hub-root[data-fullscreen='true'] .arcade-hero-desc {
+  font-size: 14px;
+  margin: 4px 0 10px;
+}
+
+.game-hub-root[data-fullscreen='true'] .arcade-hero-cta {
+  min-height: 42px;
+  padding: 0 24px;
+  font-size: 15.5px;
+}
+
+.game-hub-root[data-fullscreen='true'] .arcade-cat-pill {
+  min-height: 40px;
+  padding: 0 16px;
+  font-size: 14.5px;
+}
+
+.game-hub-root[data-fullscreen='true'] .arcade-cat-count {
+  min-width: 22px;
+  height: 22px;
+  font-size: 12.5px;
+}
+
+.game-hub-root[data-fullscreen='true'] .arcade-shelf-section {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  gap: 10px;
+}
+
+.game-hub-root[data-fullscreen='true'] .arcade-shelf-title {
+  font-size: 19.5px;
+}
+
+.game-hub-root[data-fullscreen='true'] .arcade-see-all-btn {
+  height: 32px;
+  padding: 0 14px;
+  font-size: 13px;
+}
+
+.game-hub-root[data-fullscreen='true'] .arcade-arrow-btn {
+  width: 32px;
+  height: 32px;
+}
+
+.game-hub-root[data-fullscreen='true'] .arcade-poster-grid {
+  flex: 1;
+  align-items: stretch;
 }
 
 .game-hub-root[data-fullscreen='true'] .arcade-poster-card {
-  min-height: clamp(214px, 27vh, 310px);
+  min-height: 186px;
+  height: 100%;
+  padding: 12px 10px 14px;
+}
+
+.game-hub-root[data-fullscreen='true'] .arcade-poster-badge {
+  font-size: 12px;
+  padding: 3px 8px;
+}
+
+.game-hub-root[data-fullscreen='true'] .arcade-poster-title {
+  font-size: 18.5px;
+}
+
+.game-hub-root[data-fullscreen='true'] .arcade-poster-sub {
+  font-size: 12.5px;
 }
 
 .game-hub-root[data-fullscreen='true'] .arcade-submit-banner {
-  margin-top: auto;
+  margin-top: 0;
+  padding: 11px 18px;
+}
+
+.game-hub-root[data-fullscreen='true'] .arcade-submit-title {
+  font-size: 18px;
+}
+
+.game-hub-root[data-fullscreen='true'] .arcade-submit-badge {
+  font-size: 12px;
+}
+
+.game-hub-root[data-fullscreen='true'] .arcade-submit-desc {
+  font-size: 13.5px;
+}
+
+.game-hub-root[data-fullscreen='true'] .arcade-submit-quickinput {
+  width: 320px;
+  height: 42px;
+  font-size: 14.5px;
+}
+
+.game-hub-root[data-fullscreen='true'] .arcade-submit-cta {
+  min-height: 42px;
+  padding: 0 22px;
+  font-size: 15px;
 }
 
 .arcade-btn-primary {
@@ -1753,13 +1868,32 @@ button.arcade-medallion:active {
     padding-right: 54px;
   }
 
+  .arcade-brand {
+    gap: 8px;
+  }
+
   .arcade-menu-badge {
     width: 34px;
     height: 34px;
   }
 
   .arcade-brand-title {
-    font-size: 17px;
+    font-size: 15.5px;
+    white-space: nowrap;
+  }
+
+  .arcade-brand-sub {
+    white-space: nowrap;
+    letter-spacing: 0.08em;
+    font-size: 9.5px;
+  }
+
+  .arcade-brand-rule {
+    width: 14px;
+  }
+
+  .arcade-nav-actions {
+    gap: 6px;
   }
 
   .arcade-count-chip {
@@ -1768,8 +1902,8 @@ button.arcade-medallion:active {
 
   .arcade-btn {
     min-height: 36px;
-    padding: 0 12px;
-    font-size: 13px;
+    padding: 0 10px;
+    font-size: 12.5px;
   }
 
   .arcade-fullscreen-btn {
@@ -1788,6 +1922,22 @@ button.arcade-medallion:active {
   .game-hub-root[data-fullscreen='true'] .hub-shell-body {
     padding: 12px 14px 20px;
     gap: 14px;
+  }
+
+  .game-hub-root[data-fullscreen='true'] .arcade-poster-card {
+    height: auto;
+    min-height: 204px;
+  }
+
+  .game-hub-root[data-fullscreen='true'] .arcade-submit-quickinput {
+    width: 100%;
+    height: 42px;
+    font-size: 16px;
+  }
+
+  .game-hub-root[data-fullscreen='true'] .arcade-submit-cta {
+    width: 100%;
+    min-height: 42px;
   }
 
   .hub-shell-body {

@@ -86,6 +86,44 @@ export async function exitDocumentFullscreen(
   }
 }
 
+export interface FullscreenScaleMetrics {
+  scale: number;
+  virtualWidth: number;
+  virtualHeight: number;
+}
+
+const FULLSCREEN_REF_WIDTH = 1200;
+const FULLSCREEN_REF_HEIGHT = 700;
+const FULLSCREEN_MAX_SCALE = 3.2;
+
+export function computeFullscreenScaleMetrics(
+  viewportWidth: number,
+  viewportHeight: number,
+): FullscreenScaleMetrics {
+  const safeW = Math.max(1, Math.round(viewportWidth));
+  const safeH = Math.max(1, Math.round(viewportHeight));
+
+  if (safeW < 768 || safeH < 420) {
+    return { scale: 1, virtualWidth: safeW, virtualHeight: safeH };
+  }
+
+  const rawScale = Math.min(
+    safeW / FULLSCREEN_REF_WIDTH,
+    safeH / FULLSCREEN_REF_HEIGHT,
+  );
+  const scale = Math.min(FULLSCREEN_MAX_SCALE, Math.max(1, rawScale));
+
+  if (scale <= 1.001) {
+    return { scale: 1, virtualWidth: safeW, virtualHeight: safeH };
+  }
+
+  return {
+    scale,
+    virtualWidth: safeW / scale,
+    virtualHeight: Math.floor(safeH / scale + 1e-6),
+  };
+}
+
 export function subscribeFullscreenChange(
   callback: () => void,
   doc: Document | undefined = typeof document !== 'undefined'

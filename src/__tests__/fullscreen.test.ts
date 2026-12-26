@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  computeFullscreenScaleMetrics,
   exitDocumentFullscreen,
   getNativeFullscreenElement,
   isNativeFullscreenSupported,
@@ -137,5 +138,53 @@ describe('fullscreen utilities', () => {
       'webkitfullscreenchange',
       cb,
     );
+  });
+});
+
+describe('computeFullscreenScaleMetrics', () => {
+  it('scales proportionally on 3K car screens without overflowing viewport', () => {
+    const k3 = computeFullscreenScaleMetrics(2880, 1620);
+    expect(k3.scale).toBeCloseTo(1620 / 700, 3);
+    expect(Math.round(k3.virtualWidth * k3.scale)).toBe(2880);
+    expect(k3.virtualHeight).toBe(700);
+    expect(Math.round(k3.virtualHeight * k3.scale)).toBeLessThanOrEqual(1620);
+
+    const k2 = computeFullscreenScaleMetrics(2160, 1215);
+    expect(k2.scale).toBeCloseTo(1215 / 700, 3);
+    expect(Math.round(k2.virtualWidth * k2.scale)).toBe(2160);
+    expect(k2.virtualHeight).toBe(700);
+    expect(Math.round(k2.virtualHeight * k2.scale)).toBeLessThanOrEqual(1215);
+  });
+
+  it('scales proportionally on standard FullHD and laptop desktop screens', () => {
+    const fhd = computeFullscreenScaleMetrics(1920, 1080);
+    expect(fhd.scale).toBeCloseTo(1080 / 700, 3);
+    expect(Math.round(fhd.virtualWidth * fhd.scale)).toBe(1920);
+    expect(fhd.virtualHeight).toBe(700);
+
+    const laptop = computeFullscreenScaleMetrics(1440, 900);
+    expect(laptop.scale).toBeCloseTo(1.2, 3);
+    expect(laptop.virtualWidth).toBe(1200);
+    expect(laptop.virtualHeight).toBe(750);
+  });
+
+  it('bounds ultra-wide panoramic screens by height so content stays inside viewport', () => {
+    const ultra = computeFullscreenScaleMetrics(3000, 840);
+    expect(ultra.scale).toBeCloseTo(1.2, 3);
+    expect(ultra.virtualWidth).toBe(2500);
+    expect(ultra.virtualHeight).toBe(700);
+  });
+
+  it('keeps scale at 1 on mobile portrait and compact windows', () => {
+    expect(computeFullscreenScaleMetrics(390, 844)).toEqual({
+      scale: 1,
+      virtualWidth: 390,
+      virtualHeight: 844,
+    });
+    expect(computeFullscreenScaleMetrics(1024, 680)).toEqual({
+      scale: 1,
+      virtualWidth: 1024,
+      virtualHeight: 680,
+    });
   });
 });
